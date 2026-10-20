@@ -12,16 +12,17 @@
 инкрементально, watermark = уже существующий список items.
 
 Дальше по этим items работают FR-003 (транскрипты), FR-004 (кадры),
-FR-005 (выжимки).
+FR-005 (выжимки). Shorts в каталог не попадают — не интересуют (ФТ-9).
 
 ## Функциональные требования
 
 - ФТ-1: CLI `python -m purecontent sources add <url>` — определение типа
   ссылки и резолв через yt-dlp:
-  - видео (`watch?v=`, `youtu.be`, `/shorts/`) → source `yt_video`, 1 item;
+  - видео (`watch?v=`, `youtu.be`) → source `yt_video`, 1 item;
   - плейлист (`list=`) → `yt_playlist`, N items;
   - канал (`/@handle`, `/channel/UC…`, `/c/`, `/user/`) → `yt_channel`,
-    items из вкладки видео канала.
+    items из вкладки видео канала;
+  - `/shorts/` URL → чистый отказ («shorts не поддерживаются»), exit ≠ 0.
 - ФТ-2: На каждый item: `kind='video'`, `ext_id` = YouTube video id,
   `title`, `author` (имя канала), `duration_sec`, `published_at`
   (upload_date), `lang` (если есть), `meta` (webpage_url, channel_id,
@@ -46,6 +47,10 @@ FR-005 (выжимки).
   `status` running|ok|error, `stats` {items_total, items_new}, `error`).
 - ФТ-8: Ошибки — понятное сообщение без traceback, exit ≠ 0; при падении
   mid-resolve run фиксируется со status='error' и текстом ошибки.
+- ФТ-9: Shorts исключаются: вкладка канала `/videos` сама не содержит
+  shorts-таба; дополнительно фильтр на уровне entry — URL с `/shorts/`
+  и/или `duration <= 180` сек (порог в коде, константа). Кол-во
+  отфильтрованных — в лог и `stats.items_skipped_shorts`.
 
 ## Нефункциональные требования
 
@@ -75,11 +80,14 @@ FR-005 (выжимки).
 - [ ] AC-6: В `runs` есть запись о каждом add/sync с корректным status и
   stats; ошибочный URL → run='error' + чистое сообщение, exit ≠ 0.
 - [ ] AC-7: `pytest` зелёный без сети (yt-dlp замокан).
+- [ ] AC-8: `/shorts/` URL → отказ; в выдаче канала/плейлиста шорты
+  отфильтрованы (нет items с `/shorts/` в meta.webpage_url и
+  duration ≤ 180), счётчик `items_skipped_shorts` корректен.
 
 ## Out of scope
 
 - Скачивание видео/аудио, субтитры и транскрипты (FR-003), кадры
   (FR-004), выжимки (FR-005).
-- Shorts-only/streams-only фильтры вкладок канала — берём вкладку
-  videos целиком.
+- Shorts не ингестируются совсем (ФТ-9); live/streams вкладки канала
+  не разделяем — берём только `/videos`.
 - Планировщик (FR-011), web UI (FR-012).
