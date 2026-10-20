@@ -1,0 +1,29 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+
+@dataclass(frozen=True)
+class Config:
+    pg_conn: str | None       # catalog DSN; None = commands needing DB will fail cleanly
+    pc_proxy: str | None      # socks5 proxy for YouTube ingest; None = direct
+    media_dir: Path           # root for media artifacts (frames etc.)
+    ollama_url: str
+    llm_model: str | None
+    log_level: str
+
+
+def load_config() -> Config:
+    load_dotenv(override=True)  # project .env wins over inherited env
+    return Config(
+        pg_conn=os.environ.get("PG_CONN") or None,
+        pc_proxy=os.environ.get("PC_PROXY") or None,
+        media_dir=Path(os.environ.get("MEDIA_DIR", "media")),
+        ollama_url=os.environ.get("OLLAMA_URL", "http://localhost:11434"),
+        llm_model=os.environ.get("LLM_MODEL") or None,
+        log_level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+    )
