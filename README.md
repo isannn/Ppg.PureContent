@@ -1,0 +1,41 @@
+# PureContent
+
+Извлечение контента с видеокурсов/плейлистов YouTube и из книг, выжимки
+по ним. Единый каталог-БД `db_purecontent` — сердце системы: источники,
+элементы и чанки контента для потребителей (InterviewGrocker,
+CurriculumNova).
+
+## Prereqs
+
+- Python 3.11+
+- PostgreSQL на `postgres-central-srv:5433` — центральный инстанс
+  (`D:\projects\selfhosted\postgres`, `docker compose up -d`)
+
+## Создание БД (один раз, админом центрального PG)
+
+```sql
+CREATE ROLE purecontent LOGIN PASSWORD '<password>';
+CREATE DATABASE db_purecontent OWNER purecontent;
+```
+
+## Установка
+
+```
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+copy .env.example .env   # заполнить PG_CONN и пр.
+```
+
+## Команды
+
+```
+python -m purecontent init-db    # применить db/schema.sql (идемпотентно)
+python -m purecontent status     # коннект, список таблиц, счётчики строк
+python -m purecontent --help
+```
+
+## Разработка
+
+- Процесс: spec-driven (`specs/FR-xxx-*`), правила — в `AGENTS.md`
+- Тесты: `pytest`
+- Ветки: `main` / `dev` / `features/*` / `tasks/*`
