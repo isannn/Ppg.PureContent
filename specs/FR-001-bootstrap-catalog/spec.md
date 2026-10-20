@@ -1,6 +1,6 @@
 # FR-001: Repo bootstrap + catalog schema
 
-Статус: Approved
+Статус: Done
 
 ## Описание
 
@@ -77,16 +77,16 @@ runs (аудит прогонов, FR-009 — таблица сразу)
 
 ## Критерии приёмки
 
-- [ ] AC-1: `python -m purecontent init-db` на пустой `db_purecontent`
+- [x] AC-1: `python -m purecontent init-db` на пустой `db_purecontent`
   создаёт все таблицы; повтор — без ошибок, ничего не ломает.
-- [ ] AC-2: `python -m purecontent status` печатает: коннект ОК, список
+- [x] AC-2: `python -m purecontent status` печатает: коннект ОК, список
   таблиц, количество строк в каждой.
-- [ ] AC-3: `python -m purecontent --help` перечисляет команды; неизвестная
+- [x] AC-3: `python -m purecontent --help` перечисляет команды; неизвестная
   команда → понятная ошибка, exit code ≠ 0.
-- [ ] AC-4: Без `PG_CONN`/`postgres` `status` завершается осмысленной
+- [x] AC-4: Без `PG_CONN`/`postgres` `status` завершается осмысленной
   ошибкой, не трейсбеком.
-- [ ] AC-5: `pytest` зелёный (smoke: импорт пакета, конфиг, парсинг CLI).
-- [ ] AC-6: `git log` — начальный коммит; ветки `main`, `dev`;
+- [x] AC-5: `pytest` зелёный (smoke: импорт пакета, конфиг, парсинг CLI).
+- [x] AC-6: `git log` — начальный коммит; ветки `main`, `dev`;
   `git status` чист; `.env` в игноре.
 
 ## Out of scope
