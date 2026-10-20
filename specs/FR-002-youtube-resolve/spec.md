@@ -1,6 +1,6 @@
 # FR-002: YouTube source resolve
 
-Статус: Draft
+Статус: Approved
 
 ## Описание
 
