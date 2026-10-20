@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import argparse
-import os
+import logging
 import sys
 
-from dotenv import load_dotenv
-
 from . import __version__
+from .config import load_config
 from .db import db_status, init_db
+from .log import setup_logging
+
+log = logging.getLogger(__name__)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,16 +34,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    load_dotenv(override=True)
-    pg_conn = os.environ.get("PG_CONN") or None
+    config = load_config()
+    setup_logging(config.log_level)
     try:
         if args.command == "init-db":
-            init_db(pg_conn)
+            init_db(config.pg_conn)
             print("db schema applied")
         elif args.command == "status":
-            for name, count in db_status(pg_conn):
+            for name, count in db_status(config.pg_conn):
                 print(f"{name}\t{count}")
     except RuntimeError as exc:
+        log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 0
