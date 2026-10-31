@@ -31,6 +31,9 @@ copy .env.example .env   # заполнить PG_CONN и пр.
 ```
 python -m purecontent init-db    # применить db/schema.sql (идемпотентно)
 python -m purecontent status     # коннект, список таблиц, счётчики строк
+python -m purecontent sources add <url>   # видео/плейлист/канал → каталог
+python -m purecontent sources list        # источники и счётчики items
+python -m purecontent sources sync [id]   # дозаливка новых видео источников
 python -m purecontent --help
 ```
 

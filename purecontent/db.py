@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, Iterable
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "db" / "schema.sql"
+INSERT_BATCH = 500
 
 
 def get_conn(pg_conn: str | None) -> psycopg.Connection:
@@ -40,3 +43,131 @@ def db_status(pg_conn: str | None) -> list[tuple[str, int]]:
             (name, conn.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0])
             for name in tables
         ]
+
+
+# --- sources / items repository (FR-002) --------------------------------------
+
+
+def upsert_source(
+    conn: psycopg.Connection,
+    kind: str,
+    ref: str,
+    title: str | None,
+    meta: dict[str, Any],
+) -> int:
+    """Insert or touch a source; returns its id. Idempotent on (kind, ref)."""
+    row = conn.execute(
+        """
+        INSERT INTO sources (kind, ref, title, meta, last_seen_at)
+        VALUES (%s, %s, %s, %s, now())
+        ON CONFLICT (kind, ref) DO UPDATE
+            SET title = EXCLUDED.title,
+                meta = EXCLUDED.meta,
+                last_seen_at = now()
+        RETURNING id
+        """,
+        (kind, ref, title, Jsonb(meta)),
+    ).fetchone()
+    conn.commit()
+    return row[0]
+
+
+def existing_ext_ids(conn: psycopg.Connection, source_id: int) -> set[str]:
+    """ext_id set already cataloged for a source — the sync diff baseline."""
+    return {
+        r[0]
+        for r in conn.execute(
+            "SELECT ext_id FROM items WHERE source_id = %s", (source_id,)
+        ).fetchall()
+    }
+
+
+def insert_items(
+    conn: psycopg.Connection,
+    source_id: int,
+    rows: Iterable[dict[str, Any]],
+    batch_size: int = INSERT_BATCH,
+) -> int:
+    """Insert item dicts in batches (commit per batch — partial progress kept).
+
+    Each row: ext_id, title, author, duration_sec, published_at, lang, meta.
+    Existing (source_id, ext_id) pairs are skipped. Returns rows inserted.
+    """
+    sql = """
+        INSERT INTO items
+            (source_id, kind, ext_id, title, author, lang,
+             duration_sec, published_at, meta, status)
+        VALUES
+            (%(source_id)s, 'video', %(ext_id)s, %(title)s, %(author)s, %(lang)s,
+             %(duration_sec)s, %(published_at)s, %(meta)s, 'new')
+        ON CONFLICT (source_id, ext_id) DO NOTHING
+    """
+    inserted = 0
+    batch: list[dict[str, Any]] = []
+    with conn.cursor() as cur:
+        for row in rows:
+            batch.append({**row, "source_id": source_id, "meta": Jsonb(row["meta"])})
+            if len(batch) >= batch_size:
+                cur.executemany(sql, batch)
+                conn.commit()
+                inserted += cur.rowcount
+                batch.clear()
+        if batch:
+            cur.executemany(sql, batch)
+            conn.commit()
+            inserted += cur.rowcount
+    return inserted
+
+
+def run_start(
+    conn: psycopg.Connection, kind: str, source_id: int | None = None
+) -> int:
+    """Open a runs audit record (status=running), committed immediately."""
+    row = conn.execute(
+        "INSERT INTO runs (kind, source_id, status) VALUES (%s, %s, 'running') "
+        "RETURNING id",
+        (kind, source_id),
+    ).fetchone()
+    conn.commit()
+    return row[0]
+
+
+def run_finish(
+    conn: psycopg.Connection,
+    run_id: int,
+    status: str,
+    stats: dict[str, Any] | None = None,
+    error: str | None = None,
+    source_id: int | None = None,
+) -> None:
+    conn.execute(
+        "UPDATE runs SET finished_at = now(), status = %s, stats = %s, error = %s, "
+        "source_id = COALESCE(%s, source_id) WHERE id = %s",
+        (status, Jsonb(stats or {}), error, source_id, run_id),
+    )
+    conn.commit()
+
+
+def list_sources(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    """All sources with item counts for `sources list`."""
+    return [
+        {
+            "id": r[0],
+            "kind": r[1],
+            "ref": r[2],
+            "title": r[3],
+            "enabled": r[4],
+            "items": r[5],
+            "last_seen_at": r[6],
+        }
+        for r in conn.execute(
+            """
+            SELECT s.id, s.kind, s.ref, s.title, s.enabled,
+                   COUNT(i.id) AS items, s.last_seen_at
+            FROM sources s
+            LEFT JOIN items i ON i.source_id = s.id
+            GROUP BY s.id
+            ORDER BY s.id
+            """
+        ).fetchall()
+    ]
