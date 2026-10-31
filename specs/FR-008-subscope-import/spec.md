@@ -1,6 +1,6 @@
 # FR-008: SubScope import — посты телеграм-каналов
 
-Статус: Draft
+Статус: Approved
 
 ## Описание
 
