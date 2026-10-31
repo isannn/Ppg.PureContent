@@ -65,6 +65,29 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="reprocess items incl. 'failed' and replace existing chunks",
     )
+    p_fr = extract_sub.add_parser(
+        "frames", help="extract keyframes from videos (FR-004)"
+    )
+    p_fr.add_argument("--item", type=int, dest="item_id", help="single item id")
+    p_fr.add_argument(
+        "--source", type=int, dest="source_id", help="items of one source"
+    )
+    p_fr.add_argument("--limit", type=int, help="max items to process")
+    p_fr.add_argument(
+        "--force",
+        action="store_true",
+        help="re-extract frames and replace existing media rows",
+    )
+    p_set = sources_sub.add_parser(
+        "set", help="set per-source flags (keyframes opt-in, FR-004)"
+    )
+    p_set.add_argument("source_id", type=int)
+    p_set.add_argument(
+        "--frames",
+        choices=("on", "off"),
+        required=True,
+        help="opt the source in/out of keyframe extraction",
+    )
     return parser
 
 
@@ -100,6 +123,8 @@ def _cmd_sources(args: argparse.Namespace, config: Config) -> int:
             _sources_list(conn)
         elif args.sources_cmd == "add":
             _sources_add(conn, args.url, config)
+        elif args.sources_cmd == "set":
+            _sources_set(conn, args.source_id, args.frames)
         else:  # sync
             return _sources_sync(conn, args.source_id, config)
     finally:
@@ -177,31 +202,50 @@ def _sources_list(conn) -> None:
         )
 
 
+def _sources_set(conn, source_id: int, frames: str) -> None:
+    enabled = frames == "on"
+    if not db.set_source_frames(conn, source_id, enabled):
+        raise RuntimeError(f"source {source_id} not found")
+    print(f"source {source_id}\tframes={'on' if enabled else 'off'}")
+
+
 # --- extract commands (FR-003) -------------------------------------------------
 
 
 def _cmd_extract(args: argparse.Namespace, config: Config) -> int:
-    from .extract import transcripts  # lazy: yt-dlp needed only for extract
-
     conn = db.get_conn(config.pg_conn)
     try:
         run_id = db.run_start(conn, "extract")
         try:
-            stats = transcripts.run_extract(
-                conn,
-                config,
-                item_id=args.item_id,
-                source_id=args.source_id,
-                limit=args.limit,
-                force=args.force,
-            )
+            if args.extract_cmd == "transcripts":
+                from .extract import transcripts  # lazy: yt-dlp only for extract
+
+                stats = transcripts.run_extract(
+                    conn,
+                    config,
+                    item_id=args.item_id,
+                    source_id=args.source_id,
+                    limit=args.limit,
+                    force=args.force,
+                )
+            else:  # frames (FR-004)
+                from .extract import frames as frames_mod
+
+                stats = frames_mod.run_frames(
+                    conn,
+                    config,
+                    item_id=args.item_id,
+                    source_id=args.source_id,
+                    limit=args.limit,
+                    force=args.force,
+                )
         except Exception as exc:
             db.run_finish(conn, run_id, "error", error=str(exc))
             raise
-        # FT-7: exit 1 only when everything processed failed (full fail)
+        # FT-7/FT-8: exit 1 only when everything processed failed (full fail)
         status = "error" if stats["items_failed"] > 0 and stats["items_done"] == 0 else "ok"
         db.run_finish(conn, run_id, status, stats)
-        log.info("extract transcripts done: %s", stats)
+        log.info("extract %s done: %s", args.extract_cmd, stats)
         return 0 if status == "ok" else 1
     finally:
         conn.close()

@@ -36,6 +36,9 @@ python -m purecontent sources list        # источники и счётчик
 python -m purecontent sources sync [id]   # дозаливка новых видео источников
 python -m purecontent extract transcripts [--item ID] [--source ID] [--limit N] [--force]
                                           # субтитры/whisper → chunks (FR-003)
+python -m purecontent extract frames [--item ID] [--source ID] [--limit N] [--force]
+                                          # ключевые кадры → media (FR-004)
+python -m purecontent sources set <id> --frames on|off   # opt-in источника на кадры
 python -m purecontent --help
 ```
 

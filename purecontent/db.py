@@ -380,7 +380,12 @@ def replace_media_frames(
             payloads,
         )
         cur.execute(
-            "UPDATE items SET meta = meta || %s::jsonb WHERE id = %s",
+            """
+            UPDATE items
+            SET meta = meta || %s::jsonb,
+                status = CASE WHEN status = 'failed' THEN 'extracted' ELSE status END
+            WHERE id = %s
+            """,
             (Jsonb(meta_patch), item_id),
         )
     conn.commit()

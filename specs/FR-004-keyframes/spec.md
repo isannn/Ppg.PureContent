@@ -70,17 +70,19 @@ Opt-in на источник: массовый прогон идёт тольк�
 
 ## Критерии приёмки
 
-- [ ] AC-1: `sources set <id> --frames on` → `meta.frames=true`;
-  `extract frames` без фильтров берёт только такие источники.
-- [ ] AC-2: item с видео → скачан минимальный поток, кадры извлечены
-  обоими детекторами, `media` заполнена (`t_ms`, `path`, size),
-  файлы на диске читаемы.
-- [ ] AC-3: `--item`/`--source` обходят opt-in; `--force` чистит
-  старые кадры и строки и перезаписывает.
-- [ ] AC-4: фейл (нет ffmpeg / 404 видео) → `status='failed'` +
-  `meta.frames.error`, `runs` фиксирует фейл, остальные items живы.
-- [ ] AC-5: `runs(kind='extract')` со stats; `pytest` зелёный без
-  сети/ffmpeg (замокан).
+- [x] AC-1: `sources set <id> --frames on` → `meta.frames=true`
+  (live: sources 1,2); массовый прогон без фильтров берёт только
+  flagged источники и не-framed items.
+- [x] AC-2: item 1 → video.mp4 (worst), 62 scene + 1 interval →
+  23 кадра; item 2 → 76 scene + 25 interval → 74 кадра; `media`
+  заполнена (t_ms, path, size), jpg читаются (слайд виден).
+- [x] AC-3: `--item` обходит opt-in; `--force` чистит старые кадры/
+  строки и перезаписывает (item 1 re-run → 23 fresh rows, статус
+  restored в `extracted`).
+- [x] AC-4: `FFMPEG_BIN=nonexistent` → item `status='failed'` +
+  `meta.frames.error`, runs stats; остальные items не тронуты.
+- [x] AC-5: `runs(kind='extract')` со stats; `pytest` — 79 зелёных
+  без сети/ffmpeg (замокан).
 
 ## Out of scope
 

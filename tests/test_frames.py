@@ -156,3 +156,38 @@ def test_download_video_produces_file(
     out = frames.download_video("u", 8, "socks5://x", tmp_path)
     assert out.name == "video.mp4"
     assert out.read_bytes() == b"v"
+
+
+# --- CLI parser (task-12) --------------------------------------------------
+
+
+def test_parser_extract_frames() -> None:
+    from purecontent.cli import build_parser
+
+    args = build_parser().parse_args(
+        ["extract", "frames", "--source", "2", "--limit", "5", "--force"]
+    )
+    assert args.command == "extract" and args.extract_cmd == "frames"
+    assert args.source_id == 2 and args.limit == 5 and args.force
+
+
+def test_parser_extract_frames_item() -> None:
+    from purecontent.cli import build_parser
+
+    args = build_parser().parse_args(["extract", "frames", "--item", "9"])
+    assert args.item_id == 9 and not args.force
+
+
+def test_parser_sources_set() -> None:
+    from purecontent.cli import build_parser
+
+    args = build_parser().parse_args(["sources", "set", "3", "--frames", "on"])
+    assert args.sources_cmd == "set" and args.source_id == 3
+    assert args.frames == "on"
+
+
+def test_parser_sources_set_off() -> None:
+    from purecontent.cli import build_parser
+
+    args = build_parser().parse_args(["sources", "set", "3", "--frames", "off"])
+    assert args.frames == "off"
