@@ -1,6 +1,6 @@
 # FR-005: LLM-выжимки (map-reduce summaries)
 
-Статус: Draft
+Статус: Approved
 
 ## Описание
 
