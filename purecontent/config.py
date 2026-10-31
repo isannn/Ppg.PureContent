@@ -20,6 +20,7 @@ class Config:
     transcriber_cmd: str | None       # external transcriber cmd template ({audio}/{out})
     transcriber_timeout_sec: int      # subprocess timeout for the transcriber
     ffmpeg_bin: str                   # ffmpeg executable (PATH or absolute)
+    subscope_conn: str | None         # read-only DSN for db_subscope (FR-008)
 
 
 def load_config() -> Config:
@@ -40,4 +41,5 @@ def load_config() -> Config:
             os.environ.get("PC_TRANSCRIBER_TIMEOUT", "3600")
         ),
         ffmpeg_bin=os.environ.get("FFMPEG_BIN", "ffmpeg"),
+        subscope_conn=os.environ.get("SUBSCOPE_CONN") or None,
     )

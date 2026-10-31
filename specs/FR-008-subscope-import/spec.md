@@ -50,11 +50,13 @@ purecontent_ro на стороне SubScope — её создание вне э�
 
 ## Критерии приёмки
 
-- [ ] AC-1: `import subscope` на живой db_subscope → tg_channel
-  sources + post items + post_text chunks; повтор → items_new=0.
-- [ ] AC-2: Пост без текста → item без chunk; с текстом → chunk
-  seq=0 с полным текстом.
-- [ ] AC-3: runs kind='import' со stats; `pytest` зелёный.
+- [x] AC-1: `import subscope` на живой db_subscope (роль
+  subscope_ro) → 5 tg_channel sources, 18986 post items,
+  13653 post_text chunks; повтор → items_new=0.
+- [x] AC-2: посты без текста → items без chunk (empty=5333);
+  с текстом → chunk seq=0 полным текстом.
+- [x] AC-3: runs kind='import' со stats (ok); `pytest` — 128
+  зелёных.
 
 ## Out of scope
 

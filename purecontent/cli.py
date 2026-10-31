@@ -130,6 +130,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument(
         "root_id", nargs="?", type=int, help="single root; omitted = all enabled"
     )
+    imp = sub.add_parser(
+        "import", help="import external catalogs (SubScope, FR-008)"
+    )
+    imp_sub = imp.add_subparsers(dest="import_cmd", required=True)
+    p_sub = imp_sub.add_parser(
+        "subscope", help="import tg-channel posts from db_subscope"
+    )
+    p_sub.add_argument(
+        "source_id", nargs="?", type=int,
+        help="single tg source id; omitted = all enabled",
+    )
     return parser
 
 
@@ -154,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_roots(args, config)
         elif args.command == "scan":
             return _cmd_scan(args, config)
+        elif args.command == "import":
+            return _cmd_import(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -384,3 +397,24 @@ def _cmd_scan(args: argparse.Namespace, config: Config) -> int:
         return 0
     finally:
         conn.close()
+
+
+# --- import commands (FR-008) --------------------------------------------------
+
+
+def _cmd_import(args: argparse.Namespace, config: Config) -> int:
+    from .ingest import subscope
+
+    if not config.subscope_conn:
+        raise RuntimeError("SUBSCOPE_CONN is not set — fill it in .env")
+    cconn = db.get_conn(config.pg_conn)
+    sconn = None
+    try:
+        sconn = db.get_conn(config.subscope_conn)
+        totals = subscope.run_import(cconn, sconn, args.source_id)
+        log.info("import done: %s", totals)
+        return 0
+    finally:
+        cconn.close()
+        if sconn is not None:
+            sconn.close()

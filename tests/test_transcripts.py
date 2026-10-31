@@ -315,6 +315,7 @@ def test_transcriber_path_not_configured(tmp_path) -> None:
         transcriber_cmd=None,
         transcriber_timeout_sec=10,
         ffmpeg_bin="ffmpeg",
+        subscope_conn=None,
     )
     item = {"id": 1, "ext_id": "x", "meta": {}}
     # fails before any audio download when the transcriber is not configured
