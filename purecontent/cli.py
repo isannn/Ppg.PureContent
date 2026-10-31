@@ -48,6 +48,23 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         help="sync a single source; omitted = all enabled yt_* sources",
     )
+    extract = sub.add_parser(
+        "extract", help="content extraction steps (transcripts, FR-003)"
+    )
+    extract_sub = extract.add_subparsers(dest="extract_cmd", required=True)
+    p_tr = extract_sub.add_parser(
+        "transcripts", help="pull subtitles / transcribe audio into chunks"
+    )
+    p_tr.add_argument("--item", type=int, dest="item_id", help="single item id")
+    p_tr.add_argument(
+        "--source", type=int, dest="source_id", help="items of one source"
+    )
+    p_tr.add_argument("--limit", type=int, help="max items to process")
+    p_tr.add_argument(
+        "--force",
+        action="store_true",
+        help="reprocess items incl. 'failed' and replace existing chunks",
+    )
     return parser
 
 
@@ -64,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{name}\t{count}")
         elif args.command == "sources":
             return _cmd_sources(args, config)
+        elif args.command == "extract":
+            return _cmd_extract(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -156,3 +175,33 @@ def _sources_list(conn) -> None:
             f"{s['id']}\t{s['kind']}\t{int(s['enabled'])}\t{s['items']}"
             f"\t{ts}\t{s['ref']}\t{s['title'] or ''}"
         )
+
+
+# --- extract commands (FR-003) -------------------------------------------------
+
+
+def _cmd_extract(args: argparse.Namespace, config: Config) -> int:
+    from .extract import transcripts  # lazy: yt-dlp needed only for extract
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        run_id = db.run_start(conn, "extract")
+        try:
+            stats = transcripts.run_extract(
+                conn,
+                config,
+                item_id=args.item_id,
+                source_id=args.source_id,
+                limit=args.limit,
+                force=args.force,
+            )
+        except Exception as exc:
+            db.run_finish(conn, run_id, "error", error=str(exc))
+            raise
+        # FT-7: exit 1 only when everything processed failed (full fail)
+        status = "error" if stats["items_failed"] > 0 and stats["items_done"] == 0 else "ok"
+        db.run_finish(conn, run_id, status, stats)
+        log.info("extract transcripts done: %s", stats)
+        return 0 if status == "ok" else 1
+    finally:
+        conn.close()

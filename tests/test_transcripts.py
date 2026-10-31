@@ -304,3 +304,32 @@ def test_run_transcriber_not_configured(tmp_path) -> None:
 
     with pytest.raises(ExtractError, match="not configured"):
         run_transcriber("", tmp_path / "a.m4a", tmp_path / "out", 10)
+
+
+# --- CLI parser (task-9) ---------------------------------------------------
+
+
+def test_parser_extract_transcripts() -> None:
+    from purecontent.cli import build_parser
+
+    args = build_parser().parse_args(
+        ["extract", "transcripts", "--source", "3", "--limit", "10", "--force"]
+    )
+    assert args.command == "extract"
+    assert args.extract_cmd == "transcripts"
+    assert args.source_id == 3 and args.limit == 10 and args.force
+
+
+def test_parser_extract_transcripts_item() -> None:
+    from purecontent.cli import build_parser
+
+    args = build_parser().parse_args(["extract", "transcripts", "--item", "7"])
+    assert args.item_id == 7 and not args.force and args.limit is None
+
+
+def test_parser_extract_requires_subcommand() -> None:
+    from purecontent.cli import build_parser
+
+    with pytest.raises(SystemExit) as exc:
+        build_parser().parse_args(["extract"])
+    assert exc.value.code != 0
