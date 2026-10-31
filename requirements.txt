@@ -2,3 +2,4 @@ psycopg[binary]>=3.2
 python-dotenv>=1.0
 pytest>=8
 yt-dlp>=2026.8.19
+PySocks>=1.7        # socks5 support for yt-dlp when PC_PROXY=socks5://...

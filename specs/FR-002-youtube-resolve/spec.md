@@ -67,22 +67,27 @@ FR-005 (выжимки). Shorts в каталог не попадают — не
 
 ## Критерии приёмки
 
-- [ ] AC-1: `sources add <video-url>` → `sources(yt_video)` + 1 item с
+- [x] AC-1: `sources add <video-url>` → `sources(yt_video)` + 1 item с
   заполненными title/author/duration_sec/published_at.
-- [ ] AC-2: `sources add <playlist-url>` → `sources(yt_playlist)` + N
+- [x] AC-2: `sources add <playlist-url>` → `sources(yt_playlist)` + N
   items с корректными ext_id.
-- [ ] AC-3: `sources add <channel-url>` → `sources(yt_channel)` + items
+- [x] AC-3: `sources add <channel-url>` → `sources(yt_channel)` + items
   (uploads канала).
-- [ ] AC-4: Повторный `add` того же URL → нет дублей, `last_seen_at`
+- [x] AC-4: Повторный `add` того же URL → нет дублей, `last_seen_at`
   обновлён. `sources sync` после нового видео в источнике → добавлены
   только новые items (`stats.items_new` корректен).
-- [ ] AC-5: `sources list` показывает добавленные источники и счётчики.
-- [ ] AC-6: В `runs` есть запись о каждом add/sync с корректным status и
+- [x] AC-5: `sources list` показывает добавленные источники и счётчики.
+- [x] AC-6: В `runs` есть запись о каждом add/sync с корректным status и
   stats; ошибочный URL → run='error' + чистое сообщение, exit ≠ 0.
-- [ ] AC-7: `pytest` зелёный без сети (yt-dlp замокан).
-- [ ] AC-8: `/shorts/` URL → отказ; в выдаче канала/плейлиста шорты
+- [x] AC-7: `pytest` зелёный без сети (yt-dlp замокан).
+- [x] AC-8: `/shorts/` URL → отказ; в выдаче канала/плейлиста шорты
   отфильтрованы (нет items с `/shorts/` в meta.webpage_url и
   duration ≤ 60), счётчик `items_skipped_shorts` корректен.
+
+Прогон 2026-10-31: видео `dQw4w9WgXcQ` → 1 item; плейлист ReBrain Docker
+→ 9 items; канал `@rebrainme` → 205 items; повторный add через `youtu.be/`
+→ 0 дублей; `sync` всех трёх источников → items_new=0; `/shorts/` →
+отказ exit 1; `pytest` — 32 зелёных.
 
 ## Out of scope
 
