@@ -34,6 +34,8 @@ python -m purecontent status     # коннект, список таблиц, с
 python -m purecontent sources add <url>   # видео/плейлист/канал → каталог
 python -m purecontent sources list        # источники и счётчики items
 python -m purecontent sources sync [id]   # дозаливка новых видео источников
+python -m purecontent extract transcripts [--item ID] [--source ID] [--limit N] [--force]
+                                          # субтитры/whisper → chunks (FR-003)
 python -m purecontent --help
 ```
 
