@@ -1,6 +1,6 @@
 # FR-007: Book extraction — текст и главы книг → chunks
 
-Статус: Draft
+Статус: Approved
 
 ## Описание
 
