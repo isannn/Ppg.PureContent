@@ -309,6 +309,8 @@ def test_transcriber_path_not_configured(tmp_path) -> None:
         media_dir=tmp_path,
         ollama_url="",
         llm_model=None,
+        llm_base_url="",
+        llm_api_key=None,
         log_level="INFO",
         transcriber_cmd=None,
         transcriber_timeout_sec=10,

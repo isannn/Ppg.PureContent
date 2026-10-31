@@ -404,3 +404,148 @@ def fail_item_frames(conn: psycopg.Connection, item_id: int, error: str) -> None
         (Jsonb({"frames": {"error": error}}), item_id),
     )
     conn.commit()
+
+
+# --- summarize repository (FR-005) --------------------------------------------
+
+
+def items_for_summarize(
+    conn: psycopg.Connection,
+    item_id: int | None = None,
+    source_id: int | None = None,
+    limit: int | None = None,
+    force: bool = False,
+) -> list[dict[str, Any]]:
+    """Items eligible for LLM summarization (FT-2).
+
+    status='extracted' (+ 'summarized' with force), transcript chunks
+    present. Without force items already having a level='item' summary
+    are skipped (resume: partially summarized items continue).
+    """
+    sql = """
+        SELECT i.id, i.ext_id, i.title, i.lang, i.status, i.meta,
+               s.kind AS source_kind
+        FROM items i JOIN sources s ON s.id = i.source_id
+        WHERE i.kind = 'video'
+          AND EXISTS (SELECT 1 FROM chunks c
+                      WHERE c.item_id = i.id AND c.kind = 'transcript')
+    """
+    params: list[Any] = []
+    if item_id is not None:
+        sql += " AND i.id = %s"
+        params.append(item_id)
+    else:
+        statuses = ["extracted", "summarized"] if force else ["extracted"]
+        sql += " AND i.status = ANY(%s)"
+        params.append(statuses)
+        if source_id is not None:
+            sql += " AND i.source_id = %s"
+            params.append(source_id)
+        if not force:
+            sql += """
+                AND NOT EXISTS (SELECT 1 FROM summaries sm
+                                WHERE sm.item_id = i.id AND sm.level = 'item')
+            """
+    sql += " ORDER BY i.id"
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
+    return [
+        {
+            "id": r[0],
+            "ext_id": r[1],
+            "title": r[2],
+            "lang": r[3],
+            "status": r[4],
+            "meta": r[5],
+            "source_kind": r[6],
+        }
+        for r in conn.execute(sql, params).fetchall()
+    ]
+
+
+def get_transcript_chunks(conn: psycopg.Connection, item_id: int) -> list[dict[str, Any]]:
+    """The item's transcript chunks in seq order."""
+    return [
+        {"seq": r[0], "text": r[1], "t_start_ms": r[2]}
+        for r in conn.execute(
+            "SELECT seq, text, t_start_ms FROM chunks "
+            "WHERE item_id = %s AND kind = 'transcript' ORDER BY seq",
+            (item_id,),
+        ).fetchall()
+    ]
+
+
+def existing_section_seqs(conn: psycopg.Connection, item_id: int) -> set[int]:
+    """Section seqs already summarized — the resume baseline."""
+    return {
+        r[0]
+        for r in conn.execute(
+            "SELECT seq FROM summaries WHERE item_id = %s AND level = 'section'",
+            (item_id,),
+        ).fetchall()
+    }
+
+
+def insert_summary(
+    conn: psycopg.Connection,
+    item_id: int,
+    level: str,
+    seq: int,
+    model: str,
+    prompt: str,
+    text: str,
+) -> None:
+    """Upsert one summary row; committed per call (resume granularity)."""
+    conn.execute(
+        """
+        INSERT INTO summaries (item_id, level, seq, model, prompt, text)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (item_id, level, seq) DO UPDATE
+            SET model = EXCLUDED.model,
+                prompt = EXCLUDED.prompt,
+                text = EXCLUDED.text,
+                created_at = now()
+        """,
+        (item_id, level, seq, model, prompt, text),
+    )
+    conn.commit()
+
+
+def delete_item_summaries(conn: psycopg.Connection, item_id: int) -> None:
+    conn.execute("DELETE FROM summaries WHERE item_id = %s", (item_id,))
+    conn.commit()
+
+
+def get_section_texts(conn: psycopg.Connection, item_id: int) -> list[str]:
+    """All section summary texts in seq order (input for the item reduce)."""
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT text FROM summaries "
+            "WHERE item_id = %s AND level = 'section' ORDER BY seq",
+            (item_id,),
+        ).fetchall()
+    ]
+
+
+def mark_item_summarized(
+    conn: psycopg.Connection, item_id: int, meta_patch: dict[str, Any]
+) -> None:
+    conn.execute(
+        "UPDATE items SET status = 'summarized', meta = meta || %s::jsonb "
+        "WHERE id = %s",
+        (Jsonb(meta_patch), item_id),
+    )
+    conn.commit()
+
+
+def patch_item_meta(
+    conn: psycopg.Connection, item_id: int, patch: dict[str, Any]
+) -> None:
+    """Generic top-level meta merge (e.g. {"summary": {"error": ...}})."""
+    conn.execute(
+        "UPDATE items SET meta = meta || %s::jsonb WHERE id = %s",
+        (Jsonb(patch), item_id),
+    )
+    conn.commit()

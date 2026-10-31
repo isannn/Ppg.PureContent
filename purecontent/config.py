@@ -14,6 +14,8 @@ class Config:
     media_dir: Path           # root for media artifacts (frames etc.)
     ollama_url: str
     llm_model: str | None
+    llm_base_url: str             # OpenAI-compatible endpoint (Ollama /v1 or external)
+    llm_api_key: str | None       # bearer token; None = local unauthenticated
     log_level: str
     transcriber_cmd: str | None       # external transcriber cmd template ({audio}/{out})
     transcriber_timeout_sec: int      # subprocess timeout for the transcriber
@@ -28,6 +30,10 @@ def load_config() -> Config:
         media_dir=Path(os.environ.get("MEDIA_DIR", "media")),
         ollama_url=os.environ.get("OLLAMA_URL", "http://localhost:11434"),
         llm_model=os.environ.get("LLM_MODEL") or None,
+        llm_base_url=os.environ.get(
+            "LLM_BASE_URL", "http://localhost:11434/v1"
+        ),
+        llm_api_key=os.environ.get("LLM_API_KEY") or None,
         log_level=os.environ.get("LOG_LEVEL", "INFO").upper(),
         transcriber_cmd=os.environ.get("PC_TRANSCRIBER_CMD") or None,
         transcriber_timeout_sec=int(

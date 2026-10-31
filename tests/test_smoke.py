@@ -46,6 +46,8 @@ def test_status_without_pg_conn_returns_1(
             media_dir=Path("media"),
             ollama_url="http://localhost:11434",
             llm_model=None,
+            llm_base_url="http://localhost:11434/v1",
+            llm_api_key=None,
             log_level="WARNING",
             transcriber_cmd=None,
             transcriber_timeout_sec=3600,
