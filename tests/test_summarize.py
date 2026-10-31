@@ -172,3 +172,23 @@ def test_chat_complete_url_error_retries(monkeypatch: pytest.MonkeyPatch) -> Non
     with pytest.raises(SummarizeError, match="request failed"):
         chat_complete("http://x", None, "m", [])
     assert len(calls) == 2
+
+
+# --- CLI parser (task-15) --------------------------------------------------
+
+
+def test_parser_summarize() -> None:
+    from purecontent.cli import build_parser
+
+    args = build_parser().parse_args(
+        ["summarize", "--source", "2", "--limit", "3", "--force"]
+    )
+    assert args.command == "summarize"
+    assert args.source_id == 2 and args.limit == 3 and args.force
+
+
+def test_parser_summarize_item() -> None:
+    from purecontent.cli import build_parser
+
+    args = build_parser().parse_args(["summarize", "--item", "5"])
+    assert args.item_id == 5 and not args.force

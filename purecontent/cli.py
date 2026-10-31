@@ -88,6 +88,19 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="opt the source in/out of keyframe extraction",
     )
+    p_sum = sub.add_parser(
+        "summarize", help="LLM map-reduce summaries of items (FR-005)"
+    )
+    p_sum.add_argument("--item", type=int, dest="item_id", help="single item id")
+    p_sum.add_argument(
+        "--source", type=int, dest="source_id", help="items of one source"
+    )
+    p_sum.add_argument("--limit", type=int, help="max items to process")
+    p_sum.add_argument(
+        "--force",
+        action="store_true",
+        help="recompute all sections and the item summary",
+    )
     return parser
 
 
@@ -106,6 +119,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_sources(args, config)
         elif args.command == "extract":
             return _cmd_extract(args, config)
+        elif args.command == "summarize":
+            return _cmd_summarize(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -246,6 +261,35 @@ def _cmd_extract(args: argparse.Namespace, config: Config) -> int:
         status = "error" if stats["items_failed"] > 0 and stats["items_done"] == 0 else "ok"
         db.run_finish(conn, run_id, status, stats)
         log.info("extract %s done: %s", args.extract_cmd, stats)
+        return 0 if status == "ok" else 1
+    finally:
+        conn.close()
+
+
+# --- summarize command (FR-005) ------------------------------------------------
+
+
+def _cmd_summarize(args: argparse.Namespace, config: Config) -> int:
+    from .summarize import summarize as sm  # lazy
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        run_id = db.run_start(conn, "summarize")
+        try:
+            stats = sm.run_summarize(
+                conn,
+                config,
+                item_id=args.item_id,
+                source_id=args.source_id,
+                limit=args.limit,
+                force=args.force,
+            )
+        except Exception as exc:
+            db.run_finish(conn, run_id, "error", error=str(exc))
+            raise
+        status = "error" if stats["items_failed"] > 0 and stats["items_done"] == 0 else "ok"
+        db.run_finish(conn, run_id, status, stats)
+        log.info("summarize done: %s", stats)
         return 0 if status == "ok" else 1
     finally:
         conn.close()

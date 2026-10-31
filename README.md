@@ -39,6 +39,8 @@ python -m purecontent extract transcripts [--item ID] [--source ID] [--limit N] 
 python -m purecontent extract frames [--item ID] [--source ID] [--limit N] [--force]
                                           # ключевые кадры → media (FR-004)
 python -m purecontent sources set <id> --frames on|off   # opt-in источника на кадры
+python -m purecontent summarize [--item ID] [--source ID] [--limit N] [--force]
+                                          # LLM map-reduce выжимки → summaries (FR-005)
 python -m purecontent --help
 ```
 

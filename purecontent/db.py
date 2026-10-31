@@ -434,6 +434,8 @@ def items_for_summarize(
     if item_id is not None:
         sql += " AND i.id = %s"
         params.append(item_id)
+        if not force:
+            sql += " AND i.status = 'extracted'"
     else:
         statuses = ["extracted", "summarized"] if force else ["extracted"]
         sql += " AND i.status = ANY(%s)"
@@ -441,11 +443,11 @@ def items_for_summarize(
         if source_id is not None:
             sql += " AND i.source_id = %s"
             params.append(source_id)
-        if not force:
-            sql += """
-                AND NOT EXISTS (SELECT 1 FROM summaries sm
-                                WHERE sm.item_id = i.id AND sm.level = 'item')
-            """
+    if not force:
+        sql += """
+            AND NOT EXISTS (SELECT 1 FROM summaries sm
+                            WHERE sm.item_id = i.id AND sm.level = 'item')
+        """
     sql += " ORDER BY i.id"
     if limit is not None:
         sql += " LIMIT %s"

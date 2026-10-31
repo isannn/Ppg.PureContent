@@ -70,17 +70,18 @@ CurriculumNova (FR-010 export).
 
 ## Критерии приёмки
 
-- [ ] AC-1: item с chunks + живой Ollama → секционные саммари +
-  `level='item'` итог, `status='summarized'`, model/prompt записаны.
-- [ ] AC-2: Прерванный прогон (kill после пары секций) → повторный
-  запуск досчитывает только недостающие секции и итог (resume по
-  существующим seq).
-- [ ] AC-3: `--force` пересчитывает item полностью; без `--force`
-  готовые items пропускаются.
-- [ ] AC-4: LLM недоступен → item остаётся 'extracted' +
-  `meta.summary.error`, run='ok' если другие items прошли / 'error'
-  при полном фейле; `LLM_MODEL` не задан → чистый отказ exit≠0.
-- [ ] AC-5: `pytest` зелёный без сети (urllib замокан).
+- [x] AC-1: item 1 → 1 section + item summary (qwen3:8b),
+  `status='summarized'`, model/prompt записаны; item 4 → 7 секций,
+  структурированная ru-выжимка.
+- [x] AC-2: kill после 7/7 секций → re-run «0 to summarize»,
+  досчитал только item-level (resume по seq в БД).
+- [x] AC-3: `--force` пересчитал item 1 полностью; без `--force`
+  summarized item 4 → «no items eligible» (fix: фильтр действует
+  и при `--item`).
+- [x] AC-4: LLM_BASE_URL на мёртвый порт → 1 retry → item остаётся
+  'extracted' + `meta.summary.error`; `LLM_MODEL` пуст →
+  SummarizeError/чистый отказ (unit + run-гейт).
+- [x] AC-5: `pytest` — 98 зелёных без сети (urllib замокан).
 
 ## Out of scope
 
