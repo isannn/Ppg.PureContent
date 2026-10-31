@@ -1,6 +1,6 @@
 # FR-003: Transcripts — субтитры YouTube и fallback-транскрибация
 
-Статус: Draft
+Статус: Approved
 
 ## Описание
 
