@@ -153,3 +153,23 @@ def test_build_item_empty(tmp_path: Path) -> None:
     path.write_bytes(b"")
     with pytest.raises(BookError, match="empty"):
         build_item(path, tmp_path)
+
+
+# --- CLI parser (task-18) --------------------------------------------------
+
+
+def test_parser_roots() -> None:
+    from purecontent.cli import build_parser
+
+    args = build_parser().parse_args(["roots", "add", "/books/main"])
+    assert args.command == "roots" and args.roots_cmd == "add"
+    assert args.path == "/books/main"
+    args2 = build_parser().parse_args(["roots", "remove", "3"])
+    assert args2.roots_cmd == "remove" and args2.root_id == 3
+
+
+def test_parser_scan() -> None:
+    from purecontent.cli import build_parser
+
+    assert build_parser().parse_args(["scan"]).root_id is None
+    assert build_parser().parse_args(["scan", "2"]).root_id == 2

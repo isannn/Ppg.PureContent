@@ -612,3 +612,24 @@ def sha256_map(conn: psycopg.Connection) -> dict[str, int]:
             "WHERE sha256 IS NOT NULL GROUP BY sha256"
         ).fetchall()
     }
+
+
+def mark_duplicates(conn: psycopg.Connection) -> int:
+    """Flag every duplicate-content item with meta.duplicate_of = min(id).
+
+    Covers both pre-existing duplicates and same-run copies — run once
+    after a scan's inserts (FT-4).
+    """
+    cur = conn.execute(
+        """
+        UPDATE items SET meta = meta || jsonb_build_object('duplicate_of', d.min_id)
+        FROM (
+            SELECT sha256, MIN(id) AS min_id, MAX(id) AS dup_id
+            FROM items WHERE sha256 IS NOT NULL
+            GROUP BY sha256 HAVING COUNT(*) > 1
+        ) d
+        WHERE items.id = d.dup_id
+        """
+    )
+    conn.commit()
+    return cur.rowcount

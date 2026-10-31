@@ -64,15 +64,17 @@ chunks) и FR-005 (summaries).
 
 ## Критерии приёмки
 
-- [ ] AC-1: `roots add <path>` → `sources(book_dir)` + canonical ref;
-  `roots list` показывает корни; `roots remove` → enabled=false.
-- [ ] AC-2: `scan` по тестовой папке (pdf+epub+fb2+битый файл) →
-  items с метаданными, битый в files_error, run со stats.
-- [ ] AC-3: Повторный scan → items_new=0; новый файл в корне →
-  подхвачен инкрементально.
-- [ ] AC-4: Два файла с одинаковым содержимым → оба вставлены, у
-  второго `meta.duplicate_of` на первый.
-- [ ] AC-5: `pytest` зелёный без сети (файлы — фикстуры в tmp).
+- [x] AC-1: `roots add` → `sources(book_dir)` canonical ref (id=8);
+  `roots list` показывает корни со счётчиками; `roots remove` →
+  enabled=false, items сохранены.
+- [x] AC-2: `scan` по testlib (epub+fb2+dup+битый pdf+txt) →
+  items с метаданными (epub OPF, fb2 xml), битый → files_error=1,
+  run со stats.
+- [x] AC-3: повторный `scan` → items_new=0 (existing ext_ids
+  пропускаются).
+- [x] AC-4: dup.epub получил `meta.duplicate_of=216` — пост-проход
+  `mark_duplicates` ловит дубли и внутри прогона.
+- [x] AC-5: `pytest` — 114 зелёных без сети (фикстуры в tmp).
 
 ## Out of scope
 

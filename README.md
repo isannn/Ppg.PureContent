@@ -41,6 +41,8 @@ python -m purecontent extract frames [--item ID] [--source ID] [--limit N] [--fo
 python -m purecontent sources set <id> --frames on|off   # opt-in источника на кадры
 python -m purecontent summarize [--item ID] [--source ID] [--limit N] [--force]
                                           # LLM map-reduce выжимки → summaries (FR-005)
+python -m purecontent roots add|remove|list           # реестр библиотеки книг (FR-006)
+python -m purecontent scan [root_id]                  # обход корней → book items
 python -m purecontent --help
 ```
 

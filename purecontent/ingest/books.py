@@ -221,7 +221,6 @@ def scan_root(conn, source: dict[str, Any]) -> dict[str, int]:
     if not root.is_dir():
         raise BookError(f"root is not a directory: {root}")
     existing = db.existing_ext_ids(conn, source["id"])
-    known_hashes = db.sha256_map(conn)
     stats = {"files_seen": 0, "items_new": 0, "files_error": 0}
     pending: list[dict[str, Any]] = []
 
@@ -236,15 +235,13 @@ def scan_root(conn, source: dict[str, Any]) -> dict[str, int]:
             stats["files_error"] += 1
             log.warning("skipped %s: %s", path, exc)
             continue
-        dup_of = known_hashes.get(item["sha256"])
-        if dup_of:
-            item["meta"]["duplicate_of"] = dup_of
         pending.append(item)
         if len(pending) >= 500:
             stats["items_new"] += db.insert_book_items(conn, source["id"], pending)
             pending.clear()
     if pending:
         stats["items_new"] += db.insert_book_items(conn, source["id"], pending)
+    db.mark_duplicates(conn)
     return stats
 
 

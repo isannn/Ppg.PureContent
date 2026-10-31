@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from dataclasses import asdict
 
@@ -101,6 +102,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="recompute all sections and the item summary",
     )
+    roots = sub.add_parser(
+        "roots", help="book library roots registry (FR-006)"
+    )
+    roots_sub = roots.add_subparsers(dest="roots_cmd", required=True)
+    p_radd = roots_sub.add_parser("add", help="register a library root")
+    p_radd.add_argument("path")
+    p_rm = roots_sub.add_parser("remove", help="disable a root (history kept)")
+    p_rm.add_argument("root_id", type=int)
+    roots_sub.add_parser("list", help="list book_dir sources")
+    p_scan = sub.add_parser(
+        "scan", help="walk book roots for files -> book items (FR-006)"
+    )
+    p_scan.add_argument(
+        "root_id", nargs="?", type=int, help="single root; omitted = all enabled"
+    )
     return parser
 
 
@@ -121,6 +137,10 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_extract(args, config)
         elif args.command == "summarize":
             return _cmd_summarize(args, config)
+        elif args.command == "roots":
+            return _cmd_roots(args, config)
+        elif args.command == "scan":
+            return _cmd_scan(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -291,5 +311,52 @@ def _cmd_summarize(args: argparse.Namespace, config: Config) -> int:
         db.run_finish(conn, run_id, status, stats)
         log.info("summarize done: %s", stats)
         return 0 if status == "ok" else 1
+    finally:
+        conn.close()
+
+
+# --- roots / scan commands (FR-006) ------------------------------------------
+
+
+def _cmd_roots(args: argparse.Namespace, config: Config) -> int:
+    from .ingest import books  # lazy
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        if args.roots_cmd == "add":
+            ref = books.canonical_root(args.path)
+            if not os.path.isdir(ref):
+                raise RuntimeError(f"not a directory: {ref}")
+            sid = db.upsert_source(
+                conn, "book_dir", ref, os.path.basename(ref) or ref, {}
+            )
+            print(f"book_dir\tid={sid}\t{ref}")
+        elif args.roots_cmd == "remove":
+            if not db.set_source_enabled(conn, args.root_id, False):
+                raise RuntimeError(f"source {args.root_id} not found")
+            print(f"source {args.root_id}\tenabled=off")
+        else:  # list
+            rows = conn.execute(
+                "SELECT s.id, s.ref, s.title, s.enabled, s.last_seen_at, "
+                "COUNT(i.id) FROM sources s LEFT JOIN items i ON i.source_id = s.id "
+                "WHERE s.kind = 'book_dir' GROUP BY s.id ORDER BY s.id"
+            ).fetchall()
+            print("id\tenabled\titems\tlast_seen_at\tref")
+            for sid, ref, title, enabled, seen, cnt in rows:
+                ts = seen.isoformat() if seen else ""
+                print(f"{sid}\t{int(enabled)}\t{cnt}\t{ts}\t{ref}")
+        return 0
+    finally:
+        conn.close()
+
+
+def _cmd_scan(args: argparse.Namespace, config: Config) -> int:
+    from .ingest import books
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        totals = books.run_scan(conn, config, args.root_id)
+        log.info("scan done: %s", totals)
+        return 0
     finally:
         conn.close()
