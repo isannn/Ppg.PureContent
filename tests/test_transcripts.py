@@ -299,11 +299,24 @@ def test_video_url_prefers_meta() -> None:
     assert video_url(item2) == "https://www.youtube.com/watch?v=abc"
 
 
-def test_run_transcriber_not_configured(tmp_path) -> None:
-    from purecontent.extract.transcripts import ExtractError, run_transcriber
+def test_transcriber_path_not_configured(tmp_path) -> None:
+    from purecontent.config import Config
+    from purecontent.extract.transcripts import ExtractError, _transcriber_path
 
+    config = Config(
+        pg_conn=None,
+        pc_proxy=None,
+        media_dir=tmp_path,
+        ollama_url="",
+        llm_model=None,
+        log_level="INFO",
+        transcriber_cmd=None,
+        transcriber_timeout_sec=10,
+    )
+    item = {"id": 1, "ext_id": "x", "meta": {}}
+    # fails before any audio download when the transcriber is not configured
     with pytest.raises(ExtractError, match="not configured"):
-        run_transcriber("", tmp_path / "a.m4a", tmp_path / "out", 10)
+        _transcriber_path(item, config)
 
 
 # --- CLI parser (task-9) ---------------------------------------------------

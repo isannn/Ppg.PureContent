@@ -89,8 +89,6 @@ def run_transcriber(
     ``{audio}`` and ``{out}`` placeholders in the template are substituted;
     returns the produced .txt path.
     """
-    if not cmd_template:
-        raise ExtractError("no subtitles and transcriber not configured")
     out_dir.mkdir(parents=True, exist_ok=True)
     parts = [
         part.replace("{audio}", str(audio_path)).replace("{out}", str(out_dir))
@@ -154,6 +152,8 @@ def _transcriber_path(
     item: dict[str, Any], config: Config
 ) -> tuple[list[Cue], str]:
     """Whisper fallback: download audio, transcribe, parse (FT-5)."""
+    if not config.transcriber_cmd:
+        raise ExtractError("no subtitles and transcriber not configured")
     url = video_url(item)
     audio = download_audio(url, item["id"], config.pc_proxy, config.media_dir)
     txt_path = run_transcriber(

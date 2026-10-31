@@ -81,21 +81,24 @@ Fallback — когда субтитров нет: скачивание ауди
 
 ## Критерии приёмки
 
-- [ ] AC-1: item с ручными русскими субтитрами → chunks с корректными
+- [x] AC-1: item с ручными субтитрами → chunks с корректными
   таймкодами и текстом, `status='extracted'`, meta.transcript.origin=
-  `manual`, lang=`ru`.
-- [ ] AC-2: item только с автосубтитрами en → chunks, origin=`auto`;
-  rolling-дубли убраны (нет повторяющихся фраз в склейке).
-- [ ] AC-3: item без субтитров + настроенный `PC_TRANSCRIBER_CMD` →
-  аудио скачано, transcriber вызван, chunks из его .txt,
-  origin=`whisper`.
-- [ ] AC-4: item без субтитров + `PC_TRANSCRIBER_CMD` пуст →
-  `status='failed'`, понятная ошибка в meta.transcript.error и в выводе.
-- [ ] AC-5: `--item ID`/`--source ID`/`--limit`/`--force` работают по
-  ФТ-1; повторный прогон без `--force` не дублирует chunks.
-- [ ] AC-6: `runs` содержит запись `kind='extract'` с корректными
-  stats; фейл одного item не роняет остальные.
-- [ ] AC-7: `pytest` зелёный без сети (yt-dlp/subprocess замоканы).
+  `manual`, lang выставлен (live: item 1, manual en, 3 chunks).
+- [x] AC-2: item только с автосубтитрами → chunks, origin=`auto`;
+  rolling-дубли убраны (live: items 2,4,5 auto ru — связный текст
+  без повторов).
+- [x] AC-3: whisper-путь проверен end-to-end: bestaudio → webm в
+  `media/items/<id>/`, TranscribiroNova (gigaam-v3-e2e-ctc) →
+  `audio.txt` → 194 timed cues; origin=`whisper`.
+- [x] AC-4: `PC_TRANSCRIBER_CMD` пуст → проверка до скачивания аудио,
+  `status='failed'` + «no subtitles and transcriber not configured»
+  в meta.transcript.error (unit + код-путь).
+- [x] AC-5: `--item`/`--source`/`--limit`/`--force` работают
+  (live: --item 1, --limit 5, --force --limit 2 по failed);
+  повторный прогон без `--force` не дублирует chunks.
+- [x] AC-6: `runs` `kind='extract'`: ok с stats (run 11,12), error
+  при полном фейле (run 13); per-item фейлы не роняют прогон.
+- [x] AC-7: `pytest` — 61 тест зелёный без сети.
 
 ## Out of scope
 

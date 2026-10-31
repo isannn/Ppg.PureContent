@@ -187,13 +187,14 @@ def items_for_extract(
 
     Without ``force`` only status='new'; with it 'failed' items retry.
     """
-    statuses = ("new", "failed") if force else ("new",)
+    # lists, not tuples — psycopg adapts lists to PG arrays for ANY(%s)
+    statuses = ["new", "failed"] if force else ["new"]
     sql = """
         SELECT i.id, i.ext_id, i.title, i.lang, i.status, i.meta, s.kind AS source_kind
         FROM items i JOIN sources s ON s.id = i.source_id
         WHERE i.kind = 'video' AND s.kind = ANY(%s) AND i.status = ANY(%s)
     """
-    params: list[Any] = [("yt_video", "yt_playlist", "yt_channel"), statuses]
+    params: list[Any] = [["yt_video", "yt_playlist", "yt_channel"], statuses]
     if item_id is not None:
         sql += " AND i.id = %s"
         params.append(item_id)
