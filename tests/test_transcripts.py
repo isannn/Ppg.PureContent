@@ -262,3 +262,45 @@ def test_fetch_subs_error_on_empty_parse() -> None:
     FakeYDL.body = "WEBVTT\n\n\n"
     with pytest.raises(SubtitleError, match="zero cues"):
         fetch_subs("https://youtu.be/x", None)
+
+
+# --- transcriber txt / command (task-8) ------------------------------------
+
+
+def test_parse_transcriber_txt_speakers() -> None:
+    from purecontent.extract.transcripts import parse_transcriber_txt
+
+    txt = (
+        "# transcript: file.mp4\n"
+        "[00:00:01 --> 00:00:04] SPEAKER_00 привет мир\n"
+        "[00:00:04 --> 00:00:07] SPEAKER_01 второй блок\n"
+        "продолжение строки\n"
+    )
+    cues = parse_transcriber_txt(txt)
+    assert len(cues) == 2
+    assert cues[0] == Cue(1000, 4000, "SPEAKER_00 привет мир")
+    assert cues[1].text == "SPEAKER_01 второй блок продолжение строки"
+    assert cues[1].end_ms == 7000
+
+
+def test_parse_transcriber_txt_no_speaker() -> None:
+    from purecontent.extract.transcripts import parse_transcriber_txt
+
+    cues = parse_transcriber_txt("[00:00:01 --> 00:00:02] plain text\n")
+    assert cues == [Cue(1000, 2000, "plain text")]
+
+
+def test_video_url_prefers_meta() -> None:
+    from purecontent.extract.transcripts import video_url
+
+    item = {"ext_id": "abc", "meta": {"webpage_url": "https://youtu.be/abc"}}
+    assert video_url(item) == "https://youtu.be/abc"
+    item2 = {"ext_id": "abc", "meta": {}}
+    assert video_url(item2) == "https://www.youtube.com/watch?v=abc"
+
+
+def test_run_transcriber_not_configured(tmp_path) -> None:
+    from purecontent.extract.transcripts import ExtractError, run_transcriber
+
+    with pytest.raises(ExtractError, match="not configured"):
+        run_transcriber("", tmp_path / "a.m4a", tmp_path / "out", 10)

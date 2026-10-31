@@ -15,6 +15,8 @@ class Config:
     ollama_url: str
     llm_model: str | None
     log_level: str
+    transcriber_cmd: str | None       # external transcriber cmd template ({audio}/{out})
+    transcriber_timeout_sec: int      # subprocess timeout for the transcriber
 
 
 def load_config() -> Config:
@@ -26,4 +28,8 @@ def load_config() -> Config:
         ollama_url=os.environ.get("OLLAMA_URL", "http://localhost:11434"),
         llm_model=os.environ.get("LLM_MODEL") or None,
         log_level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+        transcriber_cmd=os.environ.get("PC_TRANSCRIBER_CMD") or None,
+        transcriber_timeout_sec=int(
+            os.environ.get("PC_TRANSCRIBER_TIMEOUT", "3600")
+        ),
     )

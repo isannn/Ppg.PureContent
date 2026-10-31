@@ -171,3 +171,115 @@ def list_sources(conn: psycopg.Connection) -> list[dict[str, Any]]:
             """
         ).fetchall()
     ]
+
+
+# --- extract repository (FR-003) ----------------------------------------------
+
+
+def items_for_extract(
+    conn: psycopg.Connection,
+    item_id: int | None = None,
+    source_id: int | None = None,
+    limit: int | None = None,
+    force: bool = False,
+) -> list[dict[str, Any]]:
+    """Video items of yt_* sources eligible for transcript extraction.
+
+    Without ``force`` only status='new'; with it 'failed' items retry.
+    """
+    statuses = ("new", "failed") if force else ("new",)
+    sql = """
+        SELECT i.id, i.ext_id, i.title, i.lang, i.status, i.meta, s.kind AS source_kind
+        FROM items i JOIN sources s ON s.id = i.source_id
+        WHERE i.kind = 'video' AND s.kind = ANY(%s) AND i.status = ANY(%s)
+    """
+    params: list[Any] = [("yt_video", "yt_playlist", "yt_channel"), statuses]
+    if item_id is not None:
+        sql += " AND i.id = %s"
+        params.append(item_id)
+    if source_id is not None:
+        sql += " AND i.source_id = %s"
+        params.append(source_id)
+    sql += " ORDER BY i.id"
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
+    return [
+        {
+            "id": r[0],
+            "ext_id": r[1],
+            "title": r[2],
+            "lang": r[3],
+            "status": r[4],
+            "meta": r[5],
+            "source_kind": r[6],
+        }
+        for r in conn.execute(sql, params).fetchall()
+    ]
+
+
+def set_item_extracting(conn: psycopg.Connection, item_id: int) -> None:
+    conn.execute("UPDATE items SET status = 'extracting' WHERE id = %s", (item_id,))
+    conn.commit()
+
+
+def replace_transcript_chunks(
+    conn: psycopg.Connection,
+    item_id: int,
+    chunks: Iterable[dict[str, Any]],
+    lang: str | None,
+    meta_patch: dict[str, Any],
+) -> int:
+    """Replace the item's transcript chunks and mark it extracted (one tx).
+
+    Each chunk dict: seq, t_start_ms, t_end_ms, text. Returns rows written.
+    """
+    rows = [
+        {
+            "item_id": item_id,
+            "seq": c["seq"],
+            "t_start_ms": c["t_start_ms"],
+            "t_end_ms": c["t_end_ms"],
+            "text": c["text"],
+        }
+        for c in chunks
+    ]
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM chunks WHERE item_id = %s AND kind = 'transcript'",
+            (item_id,),
+        )
+        cur.executemany(
+            """
+            INSERT INTO chunks (item_id, seq, kind, t_start_ms, t_end_ms, text)
+            VALUES (%(item_id)s, %(seq)s, 'transcript', %(t_start_ms)s,
+                    %(t_end_ms)s, %(text)s)
+            """,
+            rows,
+        )
+        cur.execute(
+            """
+            UPDATE items
+            SET status = 'extracted',
+                lang = COALESCE(%s, lang),
+                meta = meta || %s::jsonb
+            WHERE id = %s
+            """,
+            (lang, Jsonb(meta_patch), item_id),
+        )
+    conn.commit()
+    return len(rows)
+
+
+def fail_item(conn: psycopg.Connection, item_id: int, error: str) -> None:
+    """Mark the item failed, keeping the error in meta.transcript."""
+    conn.execute(
+        """
+        UPDATE items
+        SET status = 'failed',
+            meta = meta || %s::jsonb
+        WHERE id = %s
+        """,
+        (Jsonb({"transcript": {"error": error}}), item_id),
+    )
+    conn.commit()
