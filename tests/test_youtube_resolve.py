@@ -220,3 +220,24 @@ def test_proxy_passed_to_ydl(
     assert captured["proxy"] == "socks5://127.0.0.1:12334"
     assert captured["extract_flat"] == "in_playlist"
     assert captured["skip_download"] is True
+
+
+# --- sources CLI (parser level, no network/DB) ---------------------------------
+
+from purecontent.cli import build_parser  # noqa: E402
+
+
+def test_sources_subcommands_parse() -> None:
+    args = build_parser().parse_args(["sources", "add", "https://youtu.be/x"])
+    assert args.command == "sources"
+    assert args.sources_cmd == "add"
+    assert args.url == "https://youtu.be/x"
+    assert build_parser().parse_args(["sources", "list"]).sources_cmd == "list"
+    assert build_parser().parse_args(["sources", "sync"]).source_id is None
+    assert build_parser().parse_args(["sources", "sync", "5"]).source_id == 5
+
+
+def test_sources_bare_requires_subcommand() -> None:
+    with pytest.raises(SystemExit) as exc:
+        build_parser().parse_args(["sources"])
+    assert exc.value.code != 0

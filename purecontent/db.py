@@ -138,11 +138,12 @@ def run_finish(
     status: str,
     stats: dict[str, Any] | None = None,
     error: str | None = None,
+    source_id: int | None = None,
 ) -> None:
     conn.execute(
-        "UPDATE runs SET finished_at = now(), status = %s, stats = %s, error = %s "
-        "WHERE id = %s",
-        (status, Jsonb(stats or {}), error, run_id),
+        "UPDATE runs SET finished_at = now(), status = %s, stats = %s, error = %s, "
+        "source_id = COALESCE(%s, source_id) WHERE id = %s",
+        (status, Jsonb(stats or {}), error, source_id, run_id),
     )
     conn.commit()
 
