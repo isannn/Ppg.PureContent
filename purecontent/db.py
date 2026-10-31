@@ -551,3 +551,64 @@ def patch_item_meta(
         (Jsonb(patch), item_id),
     )
     conn.commit()
+
+
+# --- book library repository (FR-006) -----------------------------------------
+
+
+def set_source_enabled(conn: psycopg.Connection, source_id: int, enabled: bool) -> bool:
+    """Enable/disable a source (roots remove -> enabled=false)."""
+    cur = conn.execute(
+        "UPDATE sources SET enabled = %s WHERE id = %s", (enabled, source_id)
+    )
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def insert_book_items(
+    conn: psycopg.Connection,
+    source_id: int,
+    rows: Iterable[dict[str, Any]],
+    batch_size: int = INSERT_BATCH,
+) -> int:
+    """Insert book item dicts in batches (commit per batch).
+
+    Each row: ext_id, title, author, lang, pages, path, size_bytes,
+    sha256, meta. Existing (source_id, ext_id) pairs are skipped.
+    """
+    sql = """
+        INSERT INTO items
+            (source_id, kind, ext_id, title, author, lang, pages,
+             path, size_bytes, sha256, meta, status)
+        VALUES
+            (%(source_id)s, 'book', %(ext_id)s, %(title)s, %(author)s,
+             %(lang)s, %(pages)s, %(path)s, %(size_bytes)s, %(sha256)s,
+             %(meta)s, 'new')
+        ON CONFLICT (source_id, ext_id) DO NOTHING
+    """
+    inserted = 0
+    batch: list[dict[str, Any]] = []
+    with conn.cursor() as cur:
+        for row in rows:
+            batch.append({**row, "source_id": source_id, "meta": Jsonb(row["meta"])})
+            if len(batch) >= batch_size:
+                cur.executemany(sql, batch)
+                conn.commit()
+                inserted += cur.rowcount
+                batch.clear()
+        if batch:
+            cur.executemany(sql, batch)
+            conn.commit()
+            inserted += cur.rowcount
+    return inserted
+
+
+def sha256_map(conn: psycopg.Connection) -> dict[str, int]:
+    """sha256 -> earliest item_id, the duplicate_of baseline."""
+    return {
+        r[0]: r[1]
+        for r in conn.execute(
+            "SELECT sha256, MIN(id) FROM items "
+            "WHERE sha256 IS NOT NULL GROUP BY sha256"
+        ).fetchall()
+    }

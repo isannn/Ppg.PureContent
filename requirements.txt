@@ -3,3 +3,4 @@ python-dotenv>=1.0
 pytest>=8
 yt-dlp>=2026.8.19
 PySocks>=1.7        # socks5 support for yt-dlp when PC_PROXY=socks5://...
+pypdf>=6.21         # PDF docinfo/pages for book scan (FR-006)

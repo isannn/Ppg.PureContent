@@ -205,3 +205,85 @@ def build_item(path: Path, root: Path) -> dict[str, Any]:
         "sha256": sha,
         "meta": {"isbn": meta["isbn"], "ext": ext},
     }
+
+
+# --- orchestration ----------------------------------------------------------
+
+
+def scan_root(conn, source: dict[str, Any]) -> dict[str, int]:
+    """Walk one book_dir source and insert new book items.
+
+    Returns run stats: files_seen, items_new, files_error.
+    """
+    from .. import db  # deferred: keeps helpers importable without psycopg use
+
+    root = Path(source["ref"])
+    if not root.is_dir():
+        raise BookError(f"root is not a directory: {root}")
+    existing = db.existing_ext_ids(conn, source["id"])
+    known_hashes = db.sha256_map(conn)
+    stats = {"files_seen": 0, "items_new": 0, "files_error": 0}
+    pending: list[dict[str, Any]] = []
+
+    for path in scan_files(root):
+        stats["files_seen"] += 1
+        ext_id = str(path.relative_to(root))
+        if ext_id in existing:
+            continue
+        try:
+            item = build_item(path, root)
+        except BookError as exc:
+            stats["files_error"] += 1
+            log.warning("skipped %s: %s", path, exc)
+            continue
+        dup_of = known_hashes.get(item["sha256"])
+        if dup_of:
+            item["meta"]["duplicate_of"] = dup_of
+        pending.append(item)
+        if len(pending) >= 500:
+            stats["items_new"] += db.insert_book_items(conn, source["id"], pending)
+            pending.clear()
+    if pending:
+        stats["items_new"] += db.insert_book_items(conn, source["id"], pending)
+    return stats
+
+
+def run_scan(conn, config, root_id: int | None = None) -> dict[str, int]:
+    """Scan all enabled book_dir roots (or one by id); runs audit per root."""
+    from .. import db
+
+    if root_id is not None:
+        rows = conn.execute(
+            "SELECT id, ref, title FROM sources WHERE id = %s AND kind = 'book_dir'",
+            (root_id,),
+        ).fetchall()
+        if not rows:
+            raise BookError(f"book_dir source {root_id} not found")
+    else:
+        rows = conn.execute(
+            "SELECT id, ref, title FROM sources "
+            "WHERE enabled AND kind = 'book_dir' ORDER BY id"
+        ).fetchall()
+    totals = {"files_seen": 0, "items_new": 0, "files_error": 0}
+    if not rows:
+        log.info("no enabled book_dir sources")
+        return totals
+    for sid, ref, title in rows:
+        run_id = db.run_start(conn, "ingest", sid)
+        try:
+            stats = scan_root(conn, {"id": sid, "ref": ref})
+            db.run_finish(conn, run_id, "ok", stats)
+            conn.execute(
+                "UPDATE sources SET last_seen_at = now() WHERE id = %s", (sid,)
+            )
+            conn.commit()
+            log.info("scan %s: %s", ref, stats)
+            print(f"{sid}\t{ref}\tfiles={stats['files_seen']}"
+                  f"\tnew={stats['items_new']}\terrors={stats['files_error']}")
+            for key in totals:
+                totals[key] += stats[key]
+        except Exception as exc:
+            db.run_finish(conn, run_id, "error", error=str(exc))
+            log.error("scan %s failed: %s", ref, exc)
+            print(f"{sid}\t{ref}\tfailed\t{exc}")
+    return totals
