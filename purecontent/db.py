@@ -284,3 +284,118 @@ def fail_item(conn: psycopg.Connection, item_id: int, error: str) -> None:
         (Jsonb({"transcript": {"error": error}}), item_id),
     )
     conn.commit()
+
+
+# --- frames repository (FR-004) -----------------------------------------------
+
+
+def items_for_frames(
+    conn: psycopg.Connection,
+    item_id: int | None = None,
+    source_id: int | None = None,
+    limit: int | None = None,
+    force: bool = False,
+) -> list[dict[str, Any]]:
+    """Video items eligible for keyframe extraction (FT-2).
+
+    No explicit filter: status='extracted' items of yt_* sources with
+    meta.frames=true. --item takes the item as-is (retry path);
+    --source takes its extracted items regardless of the flag.
+    Already-framed items (meta.frames present) need --force.
+    """
+    sql = """
+        SELECT i.id, i.ext_id, i.title, i.status, i.meta, i.duration_sec,
+               s.kind AS source_kind
+        FROM items i JOIN sources s ON s.id = i.source_id
+        WHERE i.kind = 'video' AND s.kind = ANY(%s)
+    """
+    params: list[Any] = [["yt_video", "yt_playlist", "yt_channel"]]
+    if item_id is not None:
+        sql += " AND i.id = %s"
+        params.append(item_id)
+    else:
+        sql += " AND i.status = 'extracted'"
+        if source_id is not None:
+            sql += " AND i.source_id = %s"
+            params.append(source_id)
+        else:
+            sql += " AND s.meta->>'frames' = 'true'"
+        if not force:
+            sql += " AND i.meta->'frames' IS NULL"
+    sql += " ORDER BY i.id"
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
+    return [
+        {
+            "id": r[0],
+            "ext_id": r[1],
+            "title": r[2],
+            "status": r[3],
+            "meta": r[4],
+            "duration_sec": r[5],
+            "source_kind": r[6],
+        }
+        for r in conn.execute(sql, params).fetchall()
+    ]
+
+
+def set_source_frames(conn: psycopg.Connection, source_id: int, enabled: bool) -> bool:
+    """Set the per-source keyframes opt-in flag (FT-3)."""
+    cur = conn.execute(
+        """
+        UPDATE sources SET meta = meta || %s::jsonb WHERE id = %s
+        """,
+        (Jsonb({"frames": enabled}), source_id),
+    )
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def replace_media_frames(
+    conn: psycopg.Connection,
+    item_id: int,
+    rows: Iterable[dict[str, Any]],
+    meta_patch: dict[str, Any],
+) -> int:
+    """Replace an item's frame rows and patch its meta (one tx, FT-6)."""
+    payloads = [
+        {
+            "item_id": item_id,
+            "t_ms": r["t_ms"],
+            "path": r["path"],
+            "size_bytes": r["size_bytes"],
+        }
+        for r in rows
+    ]
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM media WHERE item_id = %s AND kind = 'frame'", (item_id,)
+        )
+        cur.executemany(
+            """
+            INSERT INTO media (item_id, kind, t_ms, path, size_bytes)
+            VALUES (%(item_id)s, 'frame', %(t_ms)s, %(path)s, %(size_bytes)s)
+            """,
+            payloads,
+        )
+        cur.execute(
+            "UPDATE items SET meta = meta || %s::jsonb WHERE id = %s",
+            (Jsonb(meta_patch), item_id),
+        )
+    conn.commit()
+    return len(payloads)
+
+
+def fail_item_frames(conn: psycopg.Connection, item_id: int, error: str) -> None:
+    """Mark the item failed with the error in meta.frames (FT-7)."""
+    conn.execute(
+        """
+        UPDATE items
+        SET status = 'failed',
+            meta = meta || %s::jsonb
+        WHERE id = %s
+        """,
+        (Jsonb({"frames": {"error": error}}), item_id),
+    )
+    conn.commit()

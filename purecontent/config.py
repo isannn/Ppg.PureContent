@@ -17,6 +17,7 @@ class Config:
     log_level: str
     transcriber_cmd: str | None       # external transcriber cmd template ({audio}/{out})
     transcriber_timeout_sec: int      # subprocess timeout for the transcriber
+    ffmpeg_bin: str                   # ffmpeg executable (PATH or absolute)
 
 
 def load_config() -> Config:
@@ -32,4 +33,5 @@ def load_config() -> Config:
         transcriber_timeout_sec=int(
             os.environ.get("PC_TRANSCRIBER_TIMEOUT", "3600")
         ),
+        ffmpeg_bin=os.environ.get("FFMPEG_BIN", "ffmpeg"),
     )

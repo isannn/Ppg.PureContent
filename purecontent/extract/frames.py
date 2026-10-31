@@ -11,10 +11,15 @@ from __future__ import annotations
 import logging
 import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yt_dlp
+
+from .. import db
+from ..config import Config
+from .transcripts import video_url
 
 log = logging.getLogger(__name__)
 
@@ -175,3 +180,83 @@ def extract_frames(
             }
         )
     return rows
+
+
+# --- orchestration ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FrameResult:
+    item_id: int
+    outcome: str  # ok | failed
+    frames: int = 0
+    error: str | None = None
+
+
+def extract_item_frames(
+    conn, item: dict[str, Any], config: Config, force: bool = False
+) -> FrameResult:
+    """Extract keyframes for one item; never raises (per-item failure)."""
+    item_id = item["id"]
+    item_dir = config.media_dir / "items" / str(item_id)
+    frames_dir = item_dir / "frames"
+    try:
+        video = download_video(
+            video_url(item), item_id, config.pc_proxy, config.media_dir
+        )
+        duration_ms = (item.get("duration_sec") or 0) * 1000
+        if not duration_ms:
+            duration_ms = probe_duration_ms(video, config.ffmpeg_bin) or 0
+        scene = scene_timestamps(video, config.ffmpeg_bin)
+        interval = interval_timestamps(duration_ms) if duration_ms else []
+        times = merge_times(scene, interval)
+        if not times:
+            raise FramesError("no frame timestamps detected")
+        if force and frames_dir.exists():
+            for old in frames_dir.glob("*.jpg"):
+                old.unlink()
+        rows = extract_frames(video, times, frames_dir, config.ffmpeg_bin)
+        for row in rows:  # store path relative to MEDIA_DIR
+            row["path"] = str(Path("items") / str(item_id) / "frames" / row["path"])
+        meta_patch = {
+            "frames": {
+                "frames": len(rows),
+                "detector": "scene+interval",
+                "video": str(video.relative_to(config.media_dir)),
+            }
+        }
+        db.replace_media_frames(conn, item_id, rows, meta_patch)
+        log.info("item %s: %d frames from %d scene/%d interval hits",
+                 item_id, len(rows), len(scene), len(interval))
+        return FrameResult(item_id, "ok", len(rows))
+    except Exception as exc:
+        db.fail_item_frames(conn, item_id, str(exc))
+        return FrameResult(item_id, "failed", error=str(exc))
+
+
+def run_frames(
+    conn,
+    config: Config,
+    item_id: int | None = None,
+    source_id: int | None = None,
+    limit: int | None = None,
+    force: bool = False,
+) -> dict[str, int]:
+    """Extract keyframes for all eligible items; returns run stats."""
+    items = db.items_for_frames(conn, item_id, source_id, limit, force)
+    stats = {"items_done": 0, "items_failed": 0, "frames_total": 0}
+    if not items:
+        log.info("no items eligible for frame extraction")
+        return stats
+    for item in items:
+        log.info("frames item %s: %s", item["id"], video_url(item))
+        result = extract_item_frames(conn, item, config, force)
+        if result.outcome == "failed":
+            stats["items_failed"] += 1
+            log.error("item %s failed: %s", item["id"], result.error)
+            print(f"{item['id']}\tfailed\t{result.error}")
+            continue
+        stats["items_done"] += 1
+        stats["frames_total"] += result.frames
+        print(f"{result.item_id}\tok\tframes={result.frames}")
+    return stats

@@ -49,6 +49,7 @@ def test_status_without_pg_conn_returns_1(
             log_level="WARNING",
             transcriber_cmd=None,
             transcriber_timeout_sec=3600,
+            ffmpeg_bin="ffmpeg",
         ),
     )
     assert main(["status"]) == 1
