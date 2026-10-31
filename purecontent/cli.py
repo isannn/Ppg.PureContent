@@ -79,6 +79,19 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="re-extract frames and replace existing media rows",
     )
+    p_ch = extract_sub.add_parser(
+        "chapters", help="extract book chapters into chunks (FR-007)"
+    )
+    p_ch.add_argument("--item", type=int, dest="item_id", help="single item id")
+    p_ch.add_argument(
+        "--source", type=int, dest="source_id", help="items of one source"
+    )
+    p_ch.add_argument("--limit", type=int, help="max items to process")
+    p_ch.add_argument(
+        "--force",
+        action="store_true",
+        help="re-extract chapters incl. failed/needs_ocr",
+    )
     p_set = sources_sub.add_parser(
         "set", help="set per-source flags (keyframes opt-in, FR-004)"
     )
@@ -263,10 +276,21 @@ def _cmd_extract(args: argparse.Namespace, config: Config) -> int:
                     limit=args.limit,
                     force=args.force,
                 )
-            else:  # frames (FR-004)
+            elif args.extract_cmd == "frames":  # FR-004
                 from .extract import frames as frames_mod
 
                 stats = frames_mod.run_frames(
+                    conn,
+                    config,
+                    item_id=args.item_id,
+                    source_id=args.source_id,
+                    limit=args.limit,
+                    force=args.force,
+                )
+            else:  # chapters (FR-007)
+                from .extract import chapters
+
+                stats = chapters.run_chapters(
                     conn,
                     config,
                     item_id=args.item_id,

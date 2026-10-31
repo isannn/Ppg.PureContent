@@ -614,6 +614,95 @@ def sha256_map(conn: psycopg.Connection) -> dict[str, int]:
     }
 
 
+def items_for_chapters(
+    conn: psycopg.Connection,
+    item_id: int | None = None,
+    source_id: int | None = None,
+    limit: int | None = None,
+    force: bool = False,
+) -> list[dict[str, Any]]:
+    """Book items eligible for chapter extraction (FT-2)."""
+    statuses = ["new"] if not force else ["new", "failed", "needs_ocr"]
+    sql = """
+        SELECT i.id, i.ext_id, i.title, i.path, i.status, i.meta, s.kind AS source_kind
+        FROM items i JOIN sources s ON s.id = i.source_id
+        WHERE i.kind = 'book' AND i.status = ANY(%s)
+    """
+    params: list[Any] = [statuses]
+    if item_id is not None:
+        sql += " AND i.id = %s"
+        params.append(item_id)
+    elif source_id is not None:
+        sql += " AND i.source_id = %s"
+        params.append(source_id)
+    sql += " ORDER BY i.id"
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
+    return [
+        {
+            "id": r[0],
+            "ext_id": r[1],
+            "title": r[2],
+            "path": r[3],
+            "status": r[4],
+            "meta": r[5],
+            "source_kind": r[6],
+        }
+        for r in conn.execute(sql, params).fetchall()
+    ]
+
+
+def replace_chapter_chunks(
+    conn: psycopg.Connection,
+    item_id: int,
+    rows: Iterable[dict[str, Any]],
+    status: str,
+    meta_patch: dict[str, Any],
+) -> int:
+    """Replace an item's chapter chunks + set status/meta (one tx, FT-5)."""
+    payloads = [
+        {
+            "item_id": item_id,
+            "seq": c["seq"],
+            "heading": c["heading"],
+            "text": c["text"],
+            "meta": Jsonb(c.get("meta") or {}),
+        }
+        for c in rows
+    ]
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM chunks WHERE item_id = %s AND kind = 'chapter'",
+            (item_id,),
+        )
+        cur.executemany(
+            """
+            INSERT INTO chunks (item_id, seq, kind, heading, text, meta)
+            VALUES (%(item_id)s, %(seq)s, 'chapter', %(heading)s,
+                    %(text)s, %(meta)s)
+            """,
+            payloads,
+        )
+        cur.execute(
+            "UPDATE items SET status = %s, meta = meta || %s::jsonb "
+            "WHERE id = %s",
+            (status, Jsonb(meta_patch), item_id),
+        )
+    conn.commit()
+    return len(payloads)
+
+
+def fail_item_extract(conn: psycopg.Connection, item_id: int, key: str, error: str) -> None:
+    """Generic extract failure: status='failed' + meta.<key>.error."""
+    conn.execute(
+        "UPDATE items SET status = 'failed', meta = meta || %s::jsonb "
+        "WHERE id = %s",
+        (Jsonb({key: {"error": error}}), item_id),
+    )
+    conn.commit()
+
+
 def mark_duplicates(conn: psycopg.Connection) -> int:
     """Flag every duplicate-content item with meta.duplicate_of = min(id).
 

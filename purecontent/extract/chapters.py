@@ -17,6 +17,9 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from .. import db
+from ..config import Config
+
 log = logging.getLogger(__name__)
 
 MIN_TEXT_CHARS = 100  # below this the document counts as having no text layer
@@ -266,3 +269,86 @@ def extract_chapters(path: Path, ext: str) -> list[Chapter]:
     if parser is None:
         raise ChaptersError(f"unsupported format: {ext}")
     return parser(path)
+
+
+# --- orchestration ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ChapterResult:
+    item_id: int
+    outcome: str  # ok | failed | needs_ocr | skipped
+    chunks: int = 0
+    error: str | None = None
+
+
+def extract_item_chapters(conn, item: dict[str, Any], config: Config) -> ChapterResult:
+    """Extract one book item's chapters; never raises (per-item failure)."""
+    item_id = item["id"]
+    ext = (item.get("meta") or {}).get("ext", "")
+    path = Path(item["path"])
+    if ext in (".mobi", ".djvu"):
+        log.info("item %s: unsupported format %s — skipped", item_id, ext)
+        return ChapterResult(item_id, "skipped", error=f"unsupported {ext}")
+    db.set_item_extracting(conn, item_id)
+    try:
+        chapters = extract_chapters(path, ext)
+        rows = [
+            {"seq": i, "heading": c.heading, "text": c.text, "meta": c.meta}
+            for i, c in enumerate(chapters)
+        ]
+        db.replace_chapter_chunks(
+            conn, item_id, rows, "extracted",
+            {"extract": {"format": ext, "chapters": len(rows)}},
+        )
+        log.info("item %s: %d chapters via %s", item_id, len(rows), ext)
+        return ChapterResult(item_id, "ok", len(rows))
+    except NeedsOcr:
+        db.replace_chapter_chunks(
+            conn, item_id, [], "needs_ocr",
+            {"extract": {"format": ext, "note": "no text layer"}},
+        )
+        log.info("item %s: no text layer -> needs_ocr", item_id)
+        return ChapterResult(item_id, "needs_ocr")
+    except Exception as exc:
+        db.fail_item_extract(conn, item_id, "extract", str(exc))
+        return ChapterResult(item_id, "failed", error=str(exc))
+
+
+def run_chapters(
+    conn,
+    config: Config,
+    item_id: int | None = None,
+    source_id: int | None = None,
+    limit: int | None = None,
+    force: bool = False,
+) -> dict[str, int]:
+    """Extract chapters for all eligible book items; returns run stats."""
+    items = db.items_for_chapters(conn, item_id, source_id, limit, force)
+    stats = {
+        "items_done": 0, "items_failed": 0,
+        "items_needs_ocr": 0, "items_skipped": 0, "chunks_total": 0,
+    }
+    if not items:
+        log.info("no items eligible for chapter extraction")
+        return stats
+    for item in items:
+        log.info("chapters item %s: %s", item["id"], item.get("title"))
+        result = extract_item_chapters(conn, item, config)
+        if result.outcome == "skipped":
+            stats["items_skipped"] += 1
+            print(f"{item['id']}\tskipped\t{result.error}")
+            continue
+        if result.outcome == "needs_ocr":
+            stats["items_needs_ocr"] += 1
+            print(f"{item['id']}\tneeds_ocr")
+            continue
+        if result.outcome == "failed":
+            stats["items_failed"] += 1
+            log.error("item %s failed: %s", item["id"], result.error)
+            print(f"{item['id']}\tfailed\t{result.error}")
+            continue
+        stats["items_done"] += 1
+        stats["chunks_total"] += result.chunks
+        print(f"{result.item_id}\tok\tchapters={result.chunks}")
+    return stats

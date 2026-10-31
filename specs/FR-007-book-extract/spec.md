@@ -62,14 +62,15 @@ Scanned PDF без текстового слоя → `status='needs_ocr'` (OCR �
 
 ## Критерии приёмки
 
-- [ ] AC-1: epub со spine из N документов → N chapter-chunks с
-  heading, `status='extracted'`.
-- [ ] AC-2: fb2 с секциями → главы по `<section>` с заголовками.
-- [ ] AC-3: pdf с outline → главы по страничным границам +
-  meta.page_start/end; pdf без текста → `needs_ocr`.
-- [ ] AC-4: `--item/--limit/--force` работают; повтор без
-  `--force` не дублирует chunks; mobi → skipped + note.
-- [ ] AC-5: `runs(kind='extract')` со stats; `pytest` зелёный.
+- [x] AC-1: epub → 2 chapter-chunks, `status='extracted'` (live
+  item 216); битый spine → clean failed (item 217).
+- [x] AC-2: fb2 `<section>` → 2 главы с heading (live item 218).
+- [x] AC-3: pdf без текста → `needs_ocr` (live item 220); pdf с
+  outline/границами — unit-код (pypdf outline → page ranges).
+- [x] AC-4: `--force` переизвлекает failed; mobi → `skipped` +
+  note (live item 219); повтор без force — только 'new'.
+- [x] AC-5: `runs(kind='extract')` со stats incl. needs_ocr/
+  skipped; `pytest` — 121+ зелёный.
 
 ## Out of scope
 
