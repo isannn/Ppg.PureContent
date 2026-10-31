@@ -703,6 +703,85 @@ def fail_item_extract(conn: psycopg.Connection, item_id: int, key: str, error: s
     conn.commit()
 
 
+def insert_post_items(
+    conn: psycopg.Connection,
+    source_id: int,
+    rows: Iterable[dict[str, Any]],
+) -> int:
+    """Insert tg-post item dicts; ON CONFLICT skips existing (FT-4)."""
+    sql = """
+        INSERT INTO items
+            (source_id, kind, ext_id, title, author, lang, published_at,
+             meta, status)
+        VALUES
+            (%(source_id)s, 'post', %(ext_id)s, %(title)s, %(author)s,
+             %(lang)s, %(published_at)s, %(meta)s, 'new')
+        ON CONFLICT (source_id, ext_id) DO NOTHING
+    """
+    payloads = [
+        {
+            "source_id": source_id,
+            "ext_id": r["ext_id"],
+            "title": r["title"],
+            "author": r["author"],
+            "lang": r["lang"],
+            "published_at": r["published_at"],
+            "meta": Jsonb(r["meta"]),
+        }
+        for r in rows
+    ]
+    if not payloads:
+        return 0
+    with conn.cursor() as cur:
+        cur.executemany(sql, payloads)
+    conn.commit()
+    return len(payloads)
+
+
+def item_ids_map(conn: psycopg.Connection, source_id: int, kind: str) -> dict[str, int]:
+    """ext_id -> item_id for a source+kind (chunk linkage)."""
+    return {
+        r[1]: r[0]
+        for r in conn.execute(
+            "SELECT id, ext_id FROM items WHERE source_id = %s AND kind = %s",
+            (source_id, kind),
+        ).fetchall()
+    }
+
+
+def insert_post_chunks(
+    conn: psycopg.Connection,
+    source_id: int,
+    rows: Iterable[dict[str, Any]],
+) -> int:
+    """One post_text chunk (seq=0) per inserted post item with text (FT-3)."""
+    ext_ids = [r["ext_id"] for r in rows]
+    if not ext_ids:
+        return 0
+    ids = item_ids_map(conn, source_id, "post")
+    payloads = [
+        {
+            "item_id": ids[r["ext_id"]],
+            "text": r["text"].strip(),
+        }
+        for r in rows
+        if r.get("text") and r["text"].strip() and r["ext_id"] in ids
+    ]
+    if not payloads:
+        return 0
+    with conn.cursor() as cur:
+        cur.executemany(
+            """
+            INSERT INTO chunks (item_id, seq, kind, text)
+            VALUES (%(item_id)s, 0, 'post_text', %(text)s)
+            ON CONFLICT (item_id, seq) DO NOTHING
+            """,
+            payloads,
+        )
+    conn.commit()
+    return len(payloads)
+
+
 def mark_duplicates(conn: psycopg.Connection) -> int:
     """Flag every duplicate-content item with meta.duplicate_of = min(id).
 
