@@ -1,6 +1,6 @@
 # FR-009: Observability — статусы, ошибки, resume
 
-Статус: Draft
+Статус: Approved
 
 ## Описание
 
