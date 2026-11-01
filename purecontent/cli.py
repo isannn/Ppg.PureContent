@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import sys
@@ -153,6 +154,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--no-chunks", action="store_true", help="omit chunks")
     p_exp.add_argument("--no-summaries", action="store_true", help="omit summaries")
     p_exp.add_argument("--no-media", action="store_true", help="omit media")
+    p_ret = sub.add_parser(
+        "retry", help="reset failed items back to new (FR-009)"
+    )
+    p_ret.add_argument("--kind", help="item kind: video|book|post")
+    p_ret.add_argument("--source", type=int, dest="source_id", help="items of one source")
+    p_ret.add_argument("--item", type=int, dest="item_id", help="single item id")
+    p_ret.add_argument("--stage", help="drop only this meta error key")
+    p_ret.add_argument("--dry", action="store_true", help="report only, no changes")
+    p_runs = sub.add_parser("runs", help="runs audit list/cleanup (FR-009)")
+    runs_sub = p_runs.add_subparsers(dest="runs_cmd", required=True)
+    p_rl = runs_sub.add_parser("list", help="list recent runs")
+    p_rl.add_argument("--kind", help="run kind filter")
+    p_rl.add_argument("--status", help="run status filter")
+    p_rl.add_argument("--limit", type=int, default=20)
+    p_rc = runs_sub.add_parser("cleanup", help="close stale running runs")
+    p_rc.add_argument("--hours", type=int, default=2, help="stale threshold")
     return parser
 
 
@@ -165,8 +182,13 @@ def main(argv: list[str] | None = None) -> int:
             init_db(config.pg_conn)
             print("db schema applied")
         elif args.command == "status":
-            for name, count in db_status(config.pg_conn):
-                print(f"{name}\t{count}")
+            from . import ops
+
+            conn = db.get_conn(config.pg_conn)
+            try:
+                print(ops.build_status_report(conn))
+            finally:
+                conn.close()
         elif args.command == "sources":
             return _cmd_sources(args, config)
         elif args.command == "extract":
@@ -181,6 +203,10 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_import(args, config)
         elif args.command == "export":
             return _cmd_export(args, config)
+        elif args.command == "retry":
+            return _cmd_retry(args, config)
+        elif args.command == "runs":
+            return _cmd_runs(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -462,3 +488,43 @@ def _cmd_export(args: argparse.Namespace, config: Config) -> int:
     else:
         print(payload)
     return 0
+
+
+# --- ops commands (FR-009) ------------------------------------------------------
+
+
+def _cmd_retry(args: argparse.Namespace, config: Config) -> int:
+    from . import ops
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        count, ids = ops.run_retry(
+            conn, kind=args.kind, source_id=args.source_id,
+            item_id=args.item_id, stage=args.stage, dry=args.dry,
+        )
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        conn.close()
+    mode = "would reset" if args.dry else "reset"
+    print(f"{mode} {count} item(s)" + (f": {ids[:10]}{'…' if len(ids) > 10 else ''}" if ids else ""))
+    return 0
+
+
+def _cmd_runs(args: argparse.Namespace, config: Config) -> int:
+    conn = db.get_conn(config.pg_conn)
+    try:
+        if args.runs_cmd == "cleanup":
+            n = db.close_stale_runs(conn, hours=args.hours)
+            print(f"closed {n} stale run(s)")
+            return 0
+        rows = db.list_runs(conn, kind=args.kind, status=args.status, limit=args.limit)
+        print("id\tkind\tstatus\tstarted\tfinished\tstats\terror")
+        for r in rows:
+            stats = json.dumps(r["stats"], ensure_ascii=False)[:50]
+            st = r["started_at"].strftime("%m-%d %H:%M") if r["started_at"] else "-"
+            ft = r["finished_at"].strftime("%m-%d %H:%M") if r["finished_at"] else "-"
+            print(f"{r['id']}\t{r['kind']}\t{r['status']}\t{st}\t{ft}\t{stats}\t{r['error'] or ''}")
+        return 0
+    finally:
+        conn.close()

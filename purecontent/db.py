@@ -119,10 +119,23 @@ def insert_items(
     return inserted
 
 
+def close_stale_runs(conn: psycopg.Connection, hours: int = 2) -> int:
+    """Mark `running` runs older than `hours` as error (FT-3)."""
+    cur = conn.execute(
+        "UPDATE runs SET status = 'error', finished_at = now(), "
+        "error = 'stale run auto-closed' "
+        "WHERE status = 'running' AND started_at < now() - interval '%s hours'",
+        (hours,),
+    )
+    conn.commit()
+    return cur.rowcount
+
+
 def run_start(
     conn: psycopg.Connection, kind: str, source_id: int | None = None
 ) -> int:
     """Open a runs audit record (status=running), committed immediately."""
+    close_stale_runs(conn)
     row = conn.execute(
         "INSERT INTO runs (kind, source_id, status) VALUES (%s, %s, 'running') "
         "RETURNING id",
@@ -801,3 +814,119 @@ def mark_duplicates(conn: psycopg.Connection) -> int:
     )
     conn.commit()
     return cur.rowcount
+
+
+# --- observability helpers (FR-009) -------------------------------------------
+
+
+def status_matrix(conn: psycopg.Connection) -> list[tuple[str, str, int]]:
+    """items counts grouped by (kind, status)."""
+    return conn.execute(
+        "SELECT kind, status, COUNT(*) FROM items GROUP BY kind, status "
+        "ORDER BY kind, status"
+    ).fetchall()
+
+
+def chunk_counts(conn: psycopg.Connection) -> list[tuple[str, int]]:
+    """chunks counts grouped by kind."""
+    return conn.execute(
+        "SELECT kind, COUNT(*) FROM chunks GROUP BY kind ORDER BY kind"
+    ).fetchall()
+
+
+def recent_runs(conn: psycopg.Connection, limit: int = 10) -> list[dict[str, Any]]:
+    """Latest runs for the status report."""
+    return [
+        {
+            "id": r[0], "kind": r[1], "status": r[2], "started_at": r[3],
+            "finished_at": r[4], "stats": r[5], "error": r[6],
+        }
+        for r in conn.execute(
+            "SELECT id, kind, status, started_at, finished_at, stats, error "
+            "FROM runs ORDER BY id DESC LIMIT %s",
+            (limit,),
+        ).fetchall()
+    ]
+
+
+def list_runs(
+    conn: psycopg.Connection,
+    kind: str | None = None,
+    status: str | None = None,
+    limit: int = 20,
+) -> list[dict[str, Any]]:
+    """Filtered runs list (runs list command)."""
+    sql = "SELECT id, kind, status, started_at, finished_at, stats, error FROM runs WHERE TRUE"
+    params: list[Any] = []
+    if kind is not None:
+        sql += " AND kind = %s"
+        params.append(kind)
+    if status is not None:
+        sql += " AND status = %s"
+        params.append(status)
+    sql += " ORDER BY id DESC LIMIT %s"
+    params.append(limit)
+    return [
+        {
+            "id": r[0], "kind": r[1], "status": r[2], "started_at": r[3],
+            "finished_at": r[4], "stats": r[5], "error": r[6],
+        }
+        for r in conn.execute(sql, params).fetchall()
+    ]
+
+
+def top_failed_items(
+    conn: psycopg.Connection, limit: int = 5
+) -> list[dict[str, Any]]:
+    """Most recent failed/needs_ocr items for the status report."""
+    return [
+        {"id": r[0], "kind": r[1], "title": r[2], "status": r[3], "meta": r[4]}
+        for r in conn.execute(
+            "SELECT id, kind, title, status, meta FROM items "
+            "WHERE status IN ('failed', 'needs_ocr') ORDER BY id DESC LIMIT %s",
+            (limit,),
+        ).fetchall()
+    ]
+
+
+STAGE_KEYS = ("transcript", "frames", "extract", "summary")
+
+
+def retry_items(
+    conn: psycopg.Connection,
+    kind: str | None = None,
+    source_id: int | None = None,
+    item_id: int | None = None,
+    stage: str | None = None,
+    dry: bool = False,
+) -> tuple[int, list[int]]:
+    """Reset failed/needs_ocr items back to 'new', dropping meta error keys.
+
+    Returns (count, affected_ids). `dry` only reports what would change.
+    """
+    keys = [stage] if stage else list(STAGE_KEYS)
+    where = "status IN ('failed', 'needs_ocr')"
+    params: list[Any] = []
+    if kind is not None:
+        where += " AND kind = %s"
+        params.append(kind)
+    if source_id is not None:
+        where += " AND source_id = %s"
+        params.append(source_id)
+    if item_id is not None:
+        where += " AND id = %s"
+        params.append(item_id)
+    ids = [
+        r[0]
+        for r in conn.execute(f"SELECT id FROM items WHERE {where}", params).fetchall()
+    ]
+    if not ids:
+        return 0, []
+    if dry:
+        return len(ids), ids
+    conn.execute(
+        f"UPDATE items SET status = 'new', meta = meta - %s WHERE id = ANY(%s)",
+        (keys, ids),
+    )
+    conn.commit()
+    return len(ids), ids
