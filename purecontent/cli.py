@@ -141,6 +141,18 @@ def build_parser() -> argparse.ArgumentParser:
         "source_id", nargs="?", type=int,
         help="single tg source id; omitted = all enabled",
     )
+    p_exp = sub.add_parser(
+        "export", help="JSON dump of catalog items (FR-010)"
+    )
+    p_exp.add_argument("--item", type=int, dest="item_id", help="single item id")
+    p_exp.add_argument("--source", type=int, dest="source_id", help="items of one source")
+    p_exp.add_argument("--kind", help="item kind: video|book|post")
+    p_exp.add_argument("--status", help="item status filter")
+    p_exp.add_argument("--limit", type=int, help="max items")
+    p_exp.add_argument("-o", "--output", help="write JSON to file instead of stdout")
+    p_exp.add_argument("--no-chunks", action="store_true", help="omit chunks")
+    p_exp.add_argument("--no-summaries", action="store_true", help="omit summaries")
+    p_exp.add_argument("--no-media", action="store_true", help="omit media")
     return parser
 
 
@@ -167,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_scan(args, config)
         elif args.command == "import":
             return _cmd_import(args, config)
+        elif args.command == "export":
+            return _cmd_export(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -418,3 +432,33 @@ def _cmd_import(args: argparse.Namespace, config: Config) -> int:
         cconn.close()
         if sconn is not None:
             sconn.close()
+
+
+# --- export command (FR-010) --------------------------------------------------
+
+
+def _cmd_export(args: argparse.Namespace, config: Config) -> int:
+    from . import export as export_mod
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        payload = export_mod.run_export(
+            conn,
+            item_id=args.item_id,
+            source_id=args.source_id,
+            kind=args.kind,
+            status=args.status,
+            limit=args.limit,
+            no_chunks=args.no_chunks,
+            no_summaries=args.no_summaries,
+            no_media=args.no_media,
+        )
+    finally:
+        conn.close()
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+        print(f"wrote {args.output}")
+    else:
+        print(payload)
+    return 0

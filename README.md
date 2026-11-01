@@ -46,6 +46,8 @@ python -m purecontent scan [root_id]                  # обход корней 
 python -m purecontent extract chapters [--item ID] [--source ID] [--limit N] [--force]
                                           # главы книг → chunks (FR-007)
 python -m purecontent import subscope [tg_source_id]  # посты tg-каналов → items/chunks (FR-008)
+python -m purecontent export [--item|--source|--kind|--status|--limit] [-o FILE]
+                                          # JSON-дамп каталога для потребителей (FR-010)
 python -m purecontent --help
 ```
 

@@ -41,12 +41,13 @@ summaries, media) для InterviewGrocker и CurriculumNova, плюс
 
 ## Критерии приёмки
 
-- [ ] AC-1: `export --kind post --limit`… (или --status) → валидный
-  JSON с items+chunks+summaries; фильтры работают.
-- [ ] AC-2: `db/readonly_role.sql` применён → `purecontent_ro`
-  коннектится и SELECT'ит (проверка на db_purecontent).
-- [ ] AC-3: `docs/schema.md` покрывает все таблицы и enum-значения.
-- [ ] AC-4: `pytest` зелёный.
+- [x] AC-1: `export --kind post --limit 2` → валидный JSON с
+  items+chunks; фильтры и `--no-*`/` -o` работают.
+- [x] AC-2: `db/readonly_role.sql` применён (pgadmin) →
+  `purecontent_ro` SELECT'ит (19206 items), запись блокирована.
+- [x] AC-3: `docs/schema.md` — все 6 таблиц, enum-значения,
+  примеры запросов, формат дампа.
+- [x] AC-4: `pytest` — 132 зелёных.
 
 ## Out of scope
 

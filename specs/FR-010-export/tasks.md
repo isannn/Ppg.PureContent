@@ -5,5 +5,5 @@ N — глобальный счётчик задач по проекту (FR-008
 
 | # | Ветка | Задача | Статус |
 |---|-------|--------|--------|
-| task-23 | `tasks/task-23-export-core` | `purecontent/export.py` (fetch_items, fetch_children, build_dump, run_export); `tests/test_export.py` | TODO (PC-10) |
-| task-24 | `tasks/task-24-export-cli` | `cli.py` `export`; `db/readonly_role.sql`; `docs/schema.md`; живой AC (дамп + роль) | TODO (PC-10) |
+| task-23 | `tasks/task-23-export-core` | `purecontent/export.py` (fetch_items, fetch_children, build_dump, run_export); `tests/test_export.py` | DONE (PC-10) |
+| task-24 | `tasks/task-24-export-cli` | `cli.py` `export`; `db/readonly_role.sql`; `docs/schema.md`; живой AC (дамп + роль) | DONE (PC-10) |
