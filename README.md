@@ -48,6 +48,10 @@ python -m purecontent extract chapters [--item ID] [--source ID] [--limit N] [--
 python -m purecontent import subscope [tg_source_id]  # посты tg-каналов → items/chunks (FR-008)
 python -m purecontent export [--item|--source|--kind|--status|--limit] [-o FILE]
                                           # JSON-дамп каталога для потребителей (FR-010)
+python -m purecontent retry [--kind K] [--source ID] [--item ID] [--stage S] [--dry]
+                                          # сброс failed-итемов в new (FR-009)
+python -m purecontent runs list [--kind K] [--status S] [--limit N]  # прогоны
+python -m purecontent runs cleanup [--hours N]                       # закрыть stale running
 python -m purecontent --help
 ```
 

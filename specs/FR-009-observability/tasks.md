@@ -5,5 +5,5 @@ N — глобальный счётчик задач по проекту (FR-010
 
 | # | Ветка | Задача | Статус |
 |---|-------|--------|--------|
-| task-25 | `tasks/task-25-ops-core` | `db.py` (+status_matrix, chunk_counts, recent_runs, top_failed_items, retry_items, close_stale_runs, list_runs; run_start hook); `ops.py` (build_status_report, run_retry); `tests/test_ops.py` | TODO (PC-9) |
-| task-26 | `tasks/task-26-ops-cli` | `cli.py` status rewrite + `retry` + `runs list/cleanup`; живой AC на db_purecontent | TODO (PC-9) |
+| task-25 | `tasks/task-25-ops-core` | `db.py` (+status_matrix, chunk_counts, recent_runs, top_failed_items, retry_items, close_stale_runs, list_runs; run_start hook); `ops.py` (build_status_report, run_retry); `tests/test_ops.py` | DONE (PC-9) |
+| task-26 | `tasks/task-26-ops-cli` | `cli.py` status rewrite + `retry` + `runs list/cleanup`; живой AC на db_purecontent | DONE (PC-9) |

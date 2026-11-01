@@ -43,13 +43,13 @@
 
 ## Критерии приёмки
 
-- [ ] AC-1: `status` печатает `kind × status` матрицу, chunk-каунты
-  и последние runs — на живой БД.
-- [ ] AC-2: `retry --kind video --dry` считает failed-итемы;
-  `retry --kind video` сбрасывает их в `new`, повтор — «0 items».
-- [ ] AC-3: `runs list`/`cleanup`; старый running-run помечается
-  error при следующем run_start или вручную.
-- [ ] AC-4: `pytest` зелёный.
+- [x] AC-1: `status` — матрица `kind × status`, chunk-каунты,
+  последние runs, top failed items — на живой БД.
+- [x] AC-2: `retry --kind video --dry` → 2 items; `retry` →
+  сброшены в `new` (items 3,6 снова в очереди).
+- [x] AC-3: `runs list` фильтры ок; `runs cleanup` закрыл stale
+  run; hook в `run_start` авто-закрывает running старше 2ч.
+- [x] AC-4: `pytest` — 136 зелёных.
 
 ## Out of scope
 
