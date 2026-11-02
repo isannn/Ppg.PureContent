@@ -93,6 +93,19 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="re-extract chapters incl. failed/needs_ocr",
     )
+    p_ocr = extract_sub.add_parser(
+        "ocr", help="OCR scanned pdf books via OCR_CMD (FR-013)"
+    )
+    p_ocr.add_argument("--item", type=int, dest="item_id", help="single item id")
+    p_ocr.add_argument(
+        "--source", type=int, dest="source_id", help="items of one source"
+    )
+    p_ocr.add_argument("--limit", type=int, help="max items to process")
+    p_ocr.add_argument(
+        "--force",
+        action="store_true",
+        help="also retry failed items",
+    )
     p_set = sources_sub.add_parser(
         "set", help="set per-source flags (keyframes opt-in, FR-004)"
     )
@@ -355,10 +368,21 @@ def _cmd_extract(args: argparse.Namespace, config: Config) -> int:
                     limit=args.limit,
                     force=args.force,
                 )
-            else:  # chapters (FR-007)
+            elif args.extract_cmd == "chapters":  # FR-007
                 from .extract import chapters
 
                 stats = chapters.run_chapters(
+                    conn,
+                    config,
+                    item_id=args.item_id,
+                    source_id=args.source_id,
+                    limit=args.limit,
+                    force=args.force,
+                )
+            else:  # ocr (FR-013)
+                from .extract import ocr
+
+                stats = ocr.run_ocr(
                     conn,
                     config,
                     item_id=args.item_id,

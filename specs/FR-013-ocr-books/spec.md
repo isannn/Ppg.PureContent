@@ -49,13 +49,16 @@ OCR-движком → chapter-chunks в каталоге. Паттерн — к
 
 ## Критерии приёмки
 
-- [ ] AC-1: `OCR_CMD` заглушка → needs_ocr-item получает
-  chapter-chunks с meta.page_start/end → `extracted`.
-- [ ] AC-2: Пустой OCR_CMD → стадия skipped без фейла; фейл
-  всех страниц → item failed.
-- [ ] AC-3: `runs` со stats; `pytest` зелёный.
-- [ ] AC-4 (опц. live): tesseract при наличии → реальный
-  распознанный текст на 1-2 страницах скана.
+- [x] AC-1: `OCR_CMD` заглушка → item 220: needs_ocr →
+  2 PNG-страницы → chapter-chunk с meta.page_start/end →
+  `extracted`, `meta.extract.ocr=true`.
+- [x] AC-2: Пустой OCR_CMD → `skipped` без фейла; фейл всех
+  страниц → `failed` + error в meta (unit).
+- [x] AC-3: `runs(kind='extract')` со stats; `pytest` — 155
+  зелёных.
+- [ ] AC-4 (опц. live): tesseract не установлен на машине —
+  отложено до установки; механика `{image}`/`{out}` проверена
+  юнит-тестами (stdout и out-file режимы).
 
 ## Out of scope
 

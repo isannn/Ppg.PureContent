@@ -45,6 +45,8 @@ python -m purecontent roots add|remove|list           # реестр библи�
 python -m purecontent scan [root_id]                  # обход корней → book items
 python -m purecontent extract chapters [--item ID] [--source ID] [--limit N] [--force]
                                           # главы книг → chunks (FR-007)
+python -m purecontent extract ocr [--item ID] [--limit N] [--force]
+                                          # OCR скан-книг через OCR_CMD (FR-013)
 python -m purecontent import subscope [tg_source_id]  # посты tg-каналов → items/chunks (FR-008)
 python -m purecontent export [--item|--source|--kind|--status|--limit] [-o FILE]
                                           # JSON-дамп каталога для потребителей (FR-010)

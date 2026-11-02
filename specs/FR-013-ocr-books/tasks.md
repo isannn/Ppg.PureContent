@@ -5,5 +5,5 @@ N — глобальный счётчик задач по проекту (FR-012
 
 | # | Ветка | Задача | Статус |
 |---|-------|--------|--------|
-| task-31 | `tasks/task-31-ocr-core` | `extract/ocr.py` (render_pages, run_ocr_cmd, extract_item_ocr, run_ocr); `db.py` (+items_for_ocr); `config.py` (+ocr_cmd, ocr_timeout_sec); `tests/test_ocr.py`; `requirements.txt` +pymupdf | TODO (PC-13) |
-| task-32 | `tasks/task-32-ocr-cli` | `cli.py` `extract ocr`; `.env.example`; живой AC на заглушке (+tesseract если есть) | TODO (PC-13) |
+| task-31 | `tasks/task-31-ocr-core` | `extract/ocr.py` (render_pages, run_ocr_cmd, extract_item_ocr, run_ocr); `db.py` (+items_for_ocr); `config.py` (+ocr_cmd, ocr_timeout_sec); `tests/test_ocr.py`; `requirements.txt` +pymupdf | DONE (PC-13) |
+| task-32 | `tasks/task-32-ocr-cli` | `cli.py` `extract ocr`; `.env.example`; живой AC на заглушке (+tesseract если есть) | DONE (PC-13) |
