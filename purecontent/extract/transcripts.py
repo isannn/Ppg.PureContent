@@ -219,7 +219,10 @@ def run_extract(
     force: bool = False,
 ) -> dict[str, int]:
     """Extract transcripts for all eligible items; returns run stats."""
-    items = db.items_for_extract(conn, item_id, source_id, limit, force)
+    items = db.items_for_extract(
+        conn, item_id, source_id, limit, force,
+        retry_after_hours=config.yt_retry_after_hours,
+    )
     stats = {"items_done": 0, "items_failed": 0, "items_no_subs": 0, "chunks_total": 0}
     if not items:
         log.info("no items eligible for extraction")

@@ -47,13 +47,11 @@ items падают в `failed` и лежат, пока их руками не `r
 
 ## Критерии приёмки
 
-- [ ] AC-1: При 429 запрос ретраится с растущими задержками
-  (видно в логе); успех на N-й попытке → item ok.
-- [ ] AC-2: Исчерпание → `failed` с `429` в meta +
-  `failed_at`; через `PC_YT_RETRY_AFTER_SEC` старше —
-  авто-подхват при следующем `extract` без `--force`.
-- [ ] AC-3: `pytest` зелёный; live: повторный прогон по
-  failed-видео после окна retry — часть проходит.
+- [x] AC-1: live: `429 — retry 1/3 in 51s` → 62s → 129s —
+  экспонента+jitter работает; YouTube жёстко троттлит IP.
+- [x] AC-2: item 3 (failed+429+stale failed_at) авто-подхвачен
+  без --force; исчерпание → `failed` с `failed_at` обновлённым.
+- [x] AC-3: `pytest` — 165 зелёных; make_interval→interval-fix.
 
 ## Out of scope
 

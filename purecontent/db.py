@@ -195,19 +195,31 @@ def items_for_extract(
     source_id: int | None = None,
     limit: int | None = None,
     force: bool = False,
+    retry_after_hours: float | None = None,
 ) -> list[dict[str, Any]]:
     """Video items of yt_* sources eligible for transcript extraction.
 
     Without ``force`` only status='new'; with it 'failed' items retry.
+    When ``retry_after_hours`` is set, 429-failed items older than the
+    threshold are picked up automatically (FR-015).
     """
     # lists, not tuples — psycopg adapts lists to PG arrays for ANY(%s)
     statuses = ["new", "failed"] if force else ["new"]
     sql = """
         SELECT i.id, i.ext_id, i.title, i.lang, i.status, i.meta, s.kind AS source_kind
         FROM items i JOIN sources s ON s.id = i.source_id
-        WHERE i.kind = 'video' AND s.kind = ANY(%s) AND i.status = ANY(%s)
+        WHERE i.kind = 'video' AND s.kind = ANY(%s) AND (
+            i.status = ANY(%s)
     """
     params: list[Any] = [["yt_video", "yt_playlist", "yt_channel"], statuses]
+    if retry_after_hours is not None and not force:
+        sql += """ OR (i.status = 'failed'
+                       AND i.meta->'transcript'->>'error' ~ '429'
+                       AND (i.meta->'transcript'->>'failed_at')::timestamptz
+                           < now() - (%s * interval '1 hour'))
+        """
+        params.append(retry_after_hours)
+    sql += ")"
     if item_id is not None:
         sql += " AND i.id = %s"
         params.append(item_id)
@@ -309,6 +321,7 @@ def items_for_frames(
     source_id: int | None = None,
     limit: int | None = None,
     force: bool = False,
+    retry_after_hours: float | None = None,
 ) -> list[dict[str, Any]]:
     """Video items eligible for keyframe extraction (FT-2).
 
@@ -328,7 +341,14 @@ def items_for_frames(
         sql += " AND i.id = %s"
         params.append(item_id)
     else:
-        sql += " AND i.status = 'extracted'"
+        sql += " AND (i.status = 'extracted'"
+        if retry_after_hours is not None and not force:
+            sql += """ OR (i.status = 'failed'
+                          AND i.meta->'frames'->>'error' ~ '429'
+                          AND (i.meta->'frames'->>'failed_at')::timestamptz
+                              < now() - (%s * interval '1 hour'))"""
+            params.append(retry_after_hours)
+        sql += ")"
         if source_id is not None:
             sql += " AND i.source_id = %s"
             params.append(source_id)
