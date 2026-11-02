@@ -170,6 +170,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_rl.add_argument("--limit", type=int, default=20)
     p_rc = runs_sub.add_parser("cleanup", help="close stale running runs")
     p_rc.add_argument("--hours", type=int, default=2, help="stale threshold")
+    p_run = sub.add_parser(
+        "run", help="one full pipeline pass — for OS schedulers (FR-011)"
+    )
+    p_run.add_argument("--only", help="comma-separated stage names")
+    p_run.add_argument("--skip", help="comma-separated stage names to skip")
+    p_run.add_argument("--limit", type=int, help="max items per extract/summarize stage")
+    p_run.add_argument("--force", action="store_true", help="override the run lock")
+    p_run.add_argument("--dry", action="store_true", help="print stages only")
     return parser
 
 
@@ -207,6 +215,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_retry(args, config)
         elif args.command == "runs":
             return _cmd_runs(args, config)
+        elif args.command == "run":
+            return _cmd_run(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -528,3 +538,26 @@ def _cmd_runs(args: argparse.Namespace, config: Config) -> int:
         return 0
     finally:
         conn.close()
+
+
+# --- pipeline run (FR-011) ------------------------------------------------------
+
+
+def _cmd_run(args: argparse.Namespace, config: Config) -> int:
+    from . import pipeline
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        pipeline.run_pipeline(
+            conn, config,
+            only=args.only, skip=args.skip, limit=args.limit,
+            force=args.force, dry=args.dry,
+        )
+    except pipeline.PipelineFailed as exc:
+        log.error("pipeline: %s", exc)
+        return 1
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        conn.close()
+    return 0

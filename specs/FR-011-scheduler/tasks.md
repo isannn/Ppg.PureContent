@@ -5,5 +5,5 @@ N — глобальный счётчик задач по проекту (FR-009
 
 | # | Ветка | Задача | Статус |
 |---|-------|--------|--------|
-| task-27 | `tasks/task-27-pipeline-core` | `pipeline.py` (STAGES, select_stages, RunLock, run_pipeline, PipelineFailed); `tests/test_pipeline.py` | TODO (PC-11) |
-| task-28 | `tasks/task-28-pipeline-cli` | `cli.py` `run`; `docs/scheduler.md`; живой AC (dry, lock, --only, сводка) | TODO (PC-11) |
+| task-27 | `tasks/task-27-pipeline-core` | `pipeline.py` (STAGES, select_stages, RunLock, run_pipeline, PipelineFailed); `tests/test_pipeline.py` | DONE (PC-11) |
+| task-28 | `tasks/task-28-pipeline-cli` | `cli.py` `run`; `docs/scheduler.md`; живой AC (dry, lock, --only, сводка) | DONE (PC-11) |

@@ -52,6 +52,8 @@ python -m purecontent retry [--kind K] [--source ID] [--item ID] [--stage S] [--
                                           # сброс failed-итемов в new (FR-009)
 python -m purecontent runs list [--kind K] [--status S] [--limit N]  # прогоны
 python -m purecontent runs cleanup [--hours N]                       # закрыть stale running
+python -m purecontent run [--only S] [--skip S] [--limit N] [--force] [--dry]
+                                          # один проход пайплайна — для планировщика ОС (FR-011)
 python -m purecontent --help
 ```
 
