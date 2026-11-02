@@ -77,7 +77,8 @@ def run_frameocr(
     force: bool = False,
 ) -> dict[str, int]:
     """OCR frames of all eligible items; returns run stats (FT-1/6)."""
-    stats = {"items_done": 0, "items_skipped": 0, "frames_done": 0, "frames_error": 0}
+    stats = {"items_done": 0, "items_failed": 0, "items_skipped": 0,
+             "frames_done": 0, "frames_error": 0}
     if not config.ocr_cmd:
         log.info("OCR_CMD is not set — skipping frameocr stage")
         print("frameocr: skipped (OCR_CMD is not set)")
@@ -95,6 +96,7 @@ def run_frameocr(
             stats["items_done"] += 1
             print(f"{item['id']}\tok\tframes={result.frames_done} errors={result.frames_error}")
         else:
+            stats["items_failed"] += 1
             print(f"{item['id']}\tfailed\tframes_done={result.frames_done} errors={result.frames_error}")
         stats["frames_done"] += result.frames_done
         stats["frames_error"] += result.frames_error

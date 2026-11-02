@@ -56,9 +56,11 @@ CREATE TABLE IF NOT EXISTS media (
     t_ms       BIGINT,
     path       TEXT NOT NULL,
     size_bytes BIGINT,
+    meta       JSONB NOT NULL DEFAULT '{}',      -- ocr_text / ocr_error (FR-014)
     UNIQUE (item_id, path)
 );
 CREATE INDEX IF NOT EXISTS media_item_idx ON media (item_id);
+ALTER TABLE media ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}';
 
 CREATE TABLE IF NOT EXISTS summaries (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

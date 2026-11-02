@@ -6,5 +6,5 @@ Jira-ключи: FR-014 = PC-17.
 
 | # | Ветка | Задача | Статус |
 |---|-------|--------|--------|
-| task-33 | `tasks/task-33-frameocr-core` | `extract/frameocr.py` (extract_item_frameocr, run_frameocr); `db.py` (+items_for_frameocr, +frames_for_item, +set_media_ocr); `tests/test_frameocr.py` | TODO (PC-31) |
-| task-34 | `tasks/task-34-frameocr-cli` | `cli.py` `extract frameocr`; живой AC на items 1,2 (stub OCR_CMD) | TODO (PC-32) |
+| task-33 | `tasks/task-33-frameocr-core` | `extract/frameocr.py` (extract_item_frameocr, run_frameocr); `db.py` (+items_for_frameocr, +frames_for_item, +set_media_ocr); `tests/test_frameocr.py` | DONE (PC-31) |
+| task-34 | `tasks/task-34-frameocr-cli` | `cli.py` `extract frameocr`; живой AC на items 1,2 (stub OCR_CMD) | DONE (PC-32) |

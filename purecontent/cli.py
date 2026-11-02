@@ -106,6 +106,19 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also retry failed items",
     )
+    p_fo = extract_sub.add_parser(
+        "frameocr", help="OCR video keyframes via OCR_CMD (FR-014)"
+    )
+    p_fo.add_argument("--item", type=int, dest="item_id", help="single item id")
+    p_fo.add_argument(
+        "--source", type=int, dest="source_id", help="items of one source"
+    )
+    p_fo.add_argument("--limit", type=int, help="max items to process")
+    p_fo.add_argument(
+        "--force",
+        action="store_true",
+        help="re-ocr all frames incl. done/error",
+    )
     p_set = sources_sub.add_parser(
         "set", help="set per-source flags (keyframes opt-in, FR-004)"
     )
@@ -379,10 +392,21 @@ def _cmd_extract(args: argparse.Namespace, config: Config) -> int:
                     limit=args.limit,
                     force=args.force,
                 )
-            else:  # ocr (FR-013)
+            elif args.extract_cmd == "ocr":  # FR-013
                 from .extract import ocr
 
                 stats = ocr.run_ocr(
+                    conn,
+                    config,
+                    item_id=args.item_id,
+                    source_id=args.source_id,
+                    limit=args.limit,
+                    force=args.force,
+                )
+            else:  # frameocr (FR-014)
+                from .extract import frameocr
+
+                stats = frameocr.run_frameocr(
                     conn,
                     config,
                     item_id=args.item_id,

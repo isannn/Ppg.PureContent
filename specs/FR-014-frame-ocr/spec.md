@@ -1,6 +1,6 @@
 # FR-014: OCR ключевых кадров — текст со слайдов
 
-Статус: Draft
+Статус: Approved
 
 ## Описание
 
@@ -42,12 +42,14 @@
 
 ## Критерии приёмки
 
-- [ ] AC-1: на живых кадрах (items 1,2) со stub-OCR_CMD —
-  `media.meta.ocr_text` заполнен, `meta.frame_ocr` на item,
-  повторный прогон без `--force` — пропуск.
-- [ ] AC-2: пустой OCR_CMD → skip; отсутствующий файл кадра →
-  `ocr_error`, прогон не падает.
-- [ ] AC-3: runs со stats; `pytest` зелёный.
+- [x] AC-1: items 1,2 → 97 кадров с `media.meta.ocr_text`,
+  `meta.frame_ocr={frames_done,frames_error}`; повтор —
+  «no items eligible». Потребовалась миграция `media.meta`
+  (idempotent ALTER в schema.sql).
+- [x] AC-2: пустой OCR_CMD → `skipped` (unit); missing file →
+  `ocr_error='missing file'`, прогон не падает (unit).
+- [x] AC-3: `runs(kind='extract')` со stats (items_done,
+  frames_done/error); `pytest` — 159 зелёных.
 
 ## Out of scope
 
