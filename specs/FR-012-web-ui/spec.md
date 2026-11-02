@@ -1,6 +1,6 @@
 # FR-012: Web UI — каталог PureContent в браузере
 
-Статус: Draft
+Статус: Approved
 
 ## Описание
 
