@@ -178,6 +178,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--limit", type=int, help="max items per extract/summarize stage")
     p_run.add_argument("--force", action="store_true", help="override the run lock")
     p_run.add_argument("--dry", action="store_true", help="print stages only")
+    p_web = sub.add_parser("web", help="catalog web UI (FR-012)")
+    p_web.add_argument("--host", default="127.0.0.1")
+    p_web.add_argument("--port", type=int, default=8765)
     return parser
 
 
@@ -217,6 +220,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_runs(args, config)
         elif args.command == "run":
             return _cmd_run(args, config)
+        elif args.command == "web":
+            return _cmd_web(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -560,4 +565,16 @@ def _cmd_run(args: argparse.Namespace, config: Config) -> int:
         raise RuntimeError(str(exc)) from exc
     finally:
         conn.close()
+    return 0
+
+
+# --- web UI (FR-012) ------------------------------------------------------------
+
+
+def _cmd_web(args: argparse.Namespace, config: Config) -> int:
+    import uvicorn
+
+    from .web.app import create_app
+
+    uvicorn.run(create_app(config), host=args.host, port=args.port, log_level="info")
     return 0

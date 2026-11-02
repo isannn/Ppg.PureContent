@@ -43,14 +43,14 @@ SubScope).
 
 ## Критерии приёмки
 
-- [ ] AC-1: `web` поднимается, `/` показывает матрицу и runs на
+- [x] AC-1: `web` на :8765 — `/` показывает матрицу и runs на
   живой БД.
-- [ ] AC-2: `/sources`, `/items` с фильтрами и пагинацией —
-  живой просмотр.
-- [ ] AC-3: `/items/{id}` — summaries+chunks+media видны; кадры
-  отдаются как картинки.
-- [ ] AC-4: POST retry на failed-item → status=new; `pytest`
-  зелёный.
+- [x] AC-2: `/items?kind=book` → 5 items с фильтром; `/sources`
+  и пагинация работают.
+- [x] AC-3: `/items/{id}` — summaries, transcript-chunks,
+  21 media-кадр; `/media/{id}` отдаёт файлы с traversal-guard.
+- [x] AC-4: POST retry на item 3 → `new` (303 redirect);
+  `pytest` — 149 зелёных.
 
 ## Out of scope
 

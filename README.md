@@ -54,6 +54,7 @@ python -m purecontent runs list [--kind K] [--status S] [--limit N]  # прог�
 python -m purecontent runs cleanup [--hours N]                       # закрыть stale running
 python -m purecontent run [--only S] [--skip S] [--limit N] [--force] [--dry]
                                           # один проход пайплайна — для планировщика ОС (FR-011)
+python -m purecontent web [--host 127.0.0.1] [--port 8765]  # веб-морда каталога (FR-012)
 python -m purecontent --help
 ```
 
