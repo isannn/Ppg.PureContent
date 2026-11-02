@@ -130,7 +130,8 @@ def test_download_video_reuses_existing(
     item_dir.mkdir(parents=True)
     vid = item_dir / "video.webm"
     vid.write_bytes(b"x")
-    cfg = MagicMock(pc_proxy=None)
+    cfg = MagicMock(pc_proxy=None, yt_min_interval=0.0,
+                    yt_max_retries=0, yt_backoff_sec=0.0)
     out = frames.download_video("u", 7, cfg, tmp_path)
     assert out == vid
 
@@ -155,7 +156,8 @@ def test_download_video_produces_file(
             return {}
 
     monkeypatch.setattr(frames.yt_dlp, "YoutubeDL", FakeYDL)
-    cfg = MagicMock(pc_proxy="socks5://x")
+    cfg = MagicMock(pc_proxy="socks5://x", yt_min_interval=0.0,
+                    yt_max_retries=0, yt_backoff_sec=0.0)
     out = frames.download_video("u", 8, cfg, tmp_path)
     assert out.name == "video.mp4"
     assert out.read_bytes() == b"v"

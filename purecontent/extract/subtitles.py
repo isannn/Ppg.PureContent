@@ -215,11 +215,14 @@ def fetch_track_text(track: Track, proxy: str | None, config) -> str:
     """Download a subtitle track body through yt-dlp's proxy-aware opener."""
     try:
         with yt_dlp.YoutubeDL(_ydl_opts(proxy)) as ydl:
-            from .throttle import call_with_retry
+            if config is not None:
+                from .throttle import call_with_retry
 
-            resp_ctx = call_with_retry(
-                lambda: ydl.urlopen(track.url), config, "subtitle download"
-            )
+                resp_ctx = call_with_retry(
+                    lambda: ydl.urlopen(track.url), config, "subtitle download"
+                )
+            else:
+                resp_ctx = ydl.urlopen(track.url)
             with resp_ctx as resp:
                 return resp.read().decode("utf-8", errors="replace")
     except Exception as exc:
