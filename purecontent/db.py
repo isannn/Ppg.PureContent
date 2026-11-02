@@ -1065,3 +1065,82 @@ def items_for_ocr(
          "status": r[4], "meta": r[5]}
         for r in conn.execute(sql, params).fetchall()
     ]
+
+
+# --- frame ocr helpers (FR-014) -----------------------------------------------
+
+
+def items_for_frameocr(
+    conn: psycopg.Connection,
+    item_id: int | None = None,
+    source_id: int | None = None,
+    limit: int | None = None,
+    force: bool = False,
+) -> list[dict[str, Any]]:
+    """Items with >=1 frame media lacking ocr_text (all frames at force)."""
+    sql = """
+        SELECT i.id, i.ext_id, i.title, i.path, i.status, i.meta
+        FROM items i
+        WHERE i.kind = 'video'
+          AND EXISTS (SELECT 1 FROM media m
+                      WHERE m.item_id = i.id AND m.kind = 'frame')
+    """
+    params: list[Any] = []
+    if not force:
+        sql += """ AND EXISTS (SELECT 1 FROM media m2
+                   WHERE m2.item_id = i.id AND m2.kind = 'frame'
+                     AND m2.meta->>'ocr_text' IS NULL
+                     AND m2.meta->>'ocr_error' IS NULL)"""
+    if item_id is not None:
+        sql += " AND i.id = %s"
+        params.append(item_id)
+    elif source_id is not None:
+        sql += " AND i.source_id = %s"
+        params.append(source_id)
+    sql += " ORDER BY i.id"
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
+    return [
+        {"id": r[0], "ext_id": r[1], "title": r[2], "path": r[3],
+         "status": r[4], "meta": r[5]}
+        for r in conn.execute(sql, params).fetchall()
+    ]
+
+
+def frames_for_item(
+    conn: psycopg.Connection, item_id: int, force: bool = False
+) -> list[dict[str, Any]]:
+    """(id, path) of frame media rows for an item."""
+    sql = """
+        SELECT id, path FROM media
+        WHERE item_id = %s AND kind = 'frame'
+    """
+    params: list[Any] = [item_id]
+    if not force:
+        sql += " AND meta->>'ocr_text' IS NULL AND meta->>'ocr_error' IS NULL"
+    sql += " ORDER BY t_ms NULLS LAST, id"
+    return [
+        {"id": r[0], "path": r[1]}
+        for r in conn.execute(sql, params).fetchall()
+    ]
+
+
+def set_media_ocr(
+    conn: psycopg.Connection,
+    media_id: int,
+    text: str | None = None,
+    error: str | None = None,
+) -> None:
+    """Write ocr_text or ocr_error onto a media row's meta (FT-2)."""
+    if text is not None:
+        conn.execute(
+            "UPDATE media SET meta = meta - 'ocr_error' || %s::jsonb WHERE id = %s",
+            (Jsonb({"ocr_text": text}), media_id),
+        )
+    else:
+        conn.execute(
+            "UPDATE media SET meta = meta - 'ocr_text' || %s::jsonb WHERE id = %s",
+            (Jsonb({"ocr_error": error or "unknown"}), media_id),
+        )
+    conn.commit()
