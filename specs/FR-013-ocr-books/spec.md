@@ -1,6 +1,6 @@
 # FR-013: OCR для скан-книг — needs_ocr → extracted
 
-Статус: Draft
+Статус: Approved
 
 ## Описание
 
