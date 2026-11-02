@@ -138,6 +138,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_sum.add_argument("--limit", type=int, help="max items to process")
     p_sum.add_argument(
+        "--kind", default="video",
+        help="item kind to summarize: video|book|post|digest (FR-016)",
+    )
+    p_sum.add_argument(
         "--force",
         action="store_true",
         help="recompute all sections and the item summary",
@@ -207,6 +211,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_web = sub.add_parser("web", help="catalog web UI (FR-012)")
     p_web.add_argument("--host", default="127.0.0.1")
     p_web.add_argument("--port", type=int, default=8765)
+    p_dg = sub.add_parser(
+        "digest", help="daily digest items from tg posts (FR-016)"
+    )
+    p_dg.add_argument("--source", type=int, dest="source_id")
+    p_dg.add_argument("--date", help="single day YYYY-MM-DD")
+    p_dg.add_argument("--force", action="store_true", help="rebuild existing digests")
     return parser
 
 
@@ -248,6 +258,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_run(args, config)
         elif args.command == "web":
             return _cmd_web(args, config)
+        elif args.command == "digest":
+            return _cmd_digest(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -443,6 +455,7 @@ def _cmd_summarize(args: argparse.Namespace, config: Config) -> int:
                 source_id=args.source_id,
                 limit=args.limit,
                 force=args.force,
+                kind=args.kind,
             )
         except Exception as exc:
             db.run_finish(conn, run_id, "error", error=str(exc))
@@ -451,6 +464,29 @@ def _cmd_summarize(args: argparse.Namespace, config: Config) -> int:
         db.run_finish(conn, run_id, status, stats)
         log.info("summarize done: %s", stats)
         return 0 if status == "ok" else 1
+    finally:
+        conn.close()
+
+
+# --- digest command (FR-016) ----------------------------------------------------
+
+
+def _cmd_digest(args: argparse.Namespace, config: Config) -> int:
+    from .ingest import digest
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        run_id = db.run_start(conn, "digest")
+        try:
+            stats = digest.run_digest(
+                conn, config, args.source_id, args.date, args.force
+            )
+        except Exception as exc:
+            db.run_finish(conn, run_id, "error", error=str(exc))
+            raise
+        db.run_finish(conn, run_id, "ok", stats)
+        log.info("digest done: %s", stats)
+        return 0
     finally:
         conn.close()
 

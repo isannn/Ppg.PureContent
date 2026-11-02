@@ -118,7 +118,9 @@ def summarize_item(
     try:
         if force:
             db.delete_item_summaries(conn, item_id)
-        chunks = db.get_transcript_chunks(conn, item_id)
+        chunks = db.get_content_chunks(
+            conn, item_id, db._CHUNK_KIND_FOR[item["kind"]]
+        )
         sections = section_chunks([c["text"] for c in chunks])
         if not sections:
             raise SummarizeError("no transcript text to summarize")
@@ -164,11 +166,12 @@ def run_summarize(
     source_id: int | None = None,
     limit: int | None = None,
     force: bool = False,
+    kind: str = "video",
 ) -> dict[str, int]:
     """Summarize all eligible items; returns run stats."""
     if not config.llm_model:
         raise SummarizeError("LLM_MODEL is not set — configure it in .env")
-    items = db.items_for_summarize(conn, item_id, source_id, limit, force)
+    items = db.items_for_summarize(conn, item_id, source_id, limit, force, kind=kind)
     stats = {"items_done": 0, "items_failed": 0, "sections_total": 0}
     if not items:
         log.info("no items eligible for summarization")

@@ -39,12 +39,14 @@
 
 ## Критерии приёмки
 
-- [ ] AC-1: `summarize --kind post --limit 2` на живых постах →
-  item-саммари (LLM); `digest --source <id>` → digest-items
-  kind='digest' с конкатенированными постами.
-- [ ] AC-2: повторный `digest` без новых постов → 0 создано;
-  новые посты дня → новый digest-item (по ext_id).
-- [ ] AC-3: `runs(kind='digest')` со stats; `pytest` зелёный.
+- [x] AC-1: `summarize --kind post` — item 221 → `summarized`
+  (1 section, qwen3:8b); `digest` → **1828 digest-items** за все
+  (source,day)-группы (items 23814..26641), meta с msg_ids.
+- [x] AC-2: повторный `digest` → `digests_created=0` — инкремент
+  по ext_id.
+- [x] AC-3: `runs(kind='digest')` ok со stats; `pytest` — 167
+  зелёных. Потребовалось обобщить `items_for_summarize`
+  (kind+chunk_kind map, статус 'new').
 
 ## Out of scope
 

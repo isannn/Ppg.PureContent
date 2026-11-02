@@ -444,35 +444,50 @@ def fail_item_frames(conn: psycopg.Connection, item_id: int, error: str) -> None
 # --- summarize repository (FR-005) --------------------------------------------
 
 
+_CHUNK_KIND_FOR = {
+    "video": "transcript",
+    "book": "chapter",
+    "post": "post_text",
+    "digest": "post_text",
+}
+
+
 def items_for_summarize(
     conn: psycopg.Connection,
     item_id: int | None = None,
     source_id: int | None = None,
     limit: int | None = None,
     force: bool = False,
+    kind: str = "video",
 ) -> list[dict[str, Any]]:
     """Items eligible for LLM summarization (FT-2).
 
-    status='extracted' (+ 'summarized' with force), transcript chunks
-    present. Without force items already having a level='item' summary
+    status='extracted'/'new' (+ 'summarized' with force), content
+    chunks present for the item kind (transcript/chapter/post_text).
+    Without force items already having a level='item' summary
     are skipped (resume: partially summarized items continue).
     """
+    chunk_kind = _CHUNK_KIND_FOR[kind]
     sql = """
         SELECT i.id, i.ext_id, i.title, i.lang, i.status, i.meta,
-               s.kind AS source_kind
+               s.kind AS source_kind, i.kind
         FROM items i JOIN sources s ON s.id = i.source_id
-        WHERE i.kind = 'video'
+        WHERE i.kind = %s
           AND EXISTS (SELECT 1 FROM chunks c
-                      WHERE c.item_id = i.id AND c.kind = 'transcript')
+                      WHERE c.item_id = i.id AND c.kind = %s)
     """
-    params: list[Any] = []
+    params: list[Any] = [kind, chunk_kind]
     if item_id is not None:
         sql += " AND i.id = %s"
         params.append(item_id)
         if not force:
             sql += " AND i.status = 'extracted'"
     else:
-        statuses = ["extracted", "summarized"] if force else ["extracted"]
+        statuses = (
+            ["extracted", "summarized", "new"]
+            if force
+            else ["extracted", "new"]
+        )
         sql += " AND i.status = ANY(%s)"
         params.append(statuses)
         if source_id is not None:
@@ -496,6 +511,7 @@ def items_for_summarize(
             "status": r[4],
             "meta": r[5],
             "source_kind": r[6],
+            "kind": r[7],
         }
         for r in conn.execute(sql, params).fetchall()
     ]
@@ -503,12 +519,19 @@ def items_for_summarize(
 
 def get_transcript_chunks(conn: psycopg.Connection, item_id: int) -> list[dict[str, Any]]:
     """The item's transcript chunks in seq order."""
+    return get_content_chunks(conn, item_id, "transcript")
+
+
+def get_content_chunks(
+    conn: psycopg.Connection, item_id: int, kind: str
+) -> list[dict[str, Any]]:
+    """The item's content chunks of a kind, in seq order (FR-016)."""
     return [
         {"seq": r[0], "text": r[1], "t_start_ms": r[2]}
         for r in conn.execute(
             "SELECT seq, text, t_start_ms FROM chunks "
-            "WHERE item_id = %s AND kind = 'transcript' ORDER BY seq",
-            (item_id,),
+            "WHERE item_id = %s AND kind = %s ORDER BY seq",
+            (item_id, kind),
         ).fetchall()
     ]
 
