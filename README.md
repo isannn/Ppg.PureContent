@@ -40,6 +40,9 @@ python -m purecontent extract frames [--item ID] [--source ID] [--limit N] [--fo
                                           # ключевые кадры → media (FR-004)
 python -m purecontent sources set <id> --frames on|off   # opt-in источника на кадры
 python -m purecontent summarize [--item ID] [--source ID] [--limit N] [--force]
+                                          # map-reduce выжимки; +--kind post|digest (FR-016)
+python -m purecontent digest [--source ID] [--date YYYY-MM-DD] [--force]
+                                          # дневные дайджесты tg-каналов (FR-016)
                                           # LLM map-reduce выжимки → summaries (FR-005)
 python -m purecontent roots add|remove|list           # реестр библиотеки книг (FR-006)
 python -m purecontent scan [root_id]                  # обход корней → book items
