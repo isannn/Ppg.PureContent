@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -129,7 +130,8 @@ def test_download_video_reuses_existing(
     item_dir.mkdir(parents=True)
     vid = item_dir / "video.webm"
     vid.write_bytes(b"x")
-    out = frames.download_video("u", 7, None, tmp_path)
+    cfg = MagicMock(pc_proxy=None)
+    out = frames.download_video("u", 7, cfg, tmp_path)
     assert out == vid
 
 
@@ -153,7 +155,8 @@ def test_download_video_produces_file(
             return {}
 
     monkeypatch.setattr(frames.yt_dlp, "YoutubeDL", FakeYDL)
-    out = frames.download_video("u", 8, "socks5://x", tmp_path)
+    cfg = MagicMock(pc_proxy="socks5://x")
+    out = frames.download_video("u", 8, cfg, tmp_path)
     assert out.name == "video.mp4"
     assert out.read_bytes() == b"v"
 

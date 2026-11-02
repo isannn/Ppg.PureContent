@@ -294,7 +294,8 @@ def fail_item(conn: psycopg.Connection, item_id: int, error: str) -> None:
             meta = meta || %s::jsonb
         WHERE id = %s
         """,
-        (Jsonb({"transcript": {"error": error}}), item_id),
+        (Jsonb({"transcript": {"error": error,
+                               "failed_at": _now_iso()}}), item_id),
     )
     conn.commit()
 
@@ -414,7 +415,8 @@ def fail_item_frames(conn: psycopg.Connection, item_id: int, error: str) -> None
             meta = meta || %s::jsonb
         WHERE id = %s
         """,
-        (Jsonb({"frames": {"error": error}}), item_id),
+        (Jsonb({"frames": {"error": error,
+                           "failed_at": _now_iso()}}), item_id),
     )
     conn.commit()
 
@@ -711,7 +713,7 @@ def fail_item_extract(conn: psycopg.Connection, item_id: int, key: str, error: s
     conn.execute(
         "UPDATE items SET status = 'failed', meta = meta || %s::jsonb "
         "WHERE id = %s",
-        (Jsonb({key: {"error": error}}), item_id),
+        (Jsonb({key: {"error": error, "failed_at": _now_iso()}}), item_id),
     )
     conn.commit()
 
@@ -1144,3 +1146,9 @@ def set_media_ocr(
             (Jsonb({"ocr_error": error or "unknown"}), media_id),
         )
     conn.commit()
+
+
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat()

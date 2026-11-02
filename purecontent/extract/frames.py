@@ -43,9 +43,11 @@ class FramesError(RuntimeError):
 
 
 def download_video(
-    url: str, item_id: int, proxy: str | None, media_dir: Path
+    url: str, item_id: int, config: Config, media_dir: Path
 ) -> Path:
     """Download the lowest-quality video (reused when already on disk)."""
+    from .throttle import call_with_retry
+
     out_dir = media_dir / "items" / str(item_id)
     out_dir.mkdir(parents=True, exist_ok=True)
     existing = sorted(out_dir.glob("video.*"))
@@ -61,11 +63,11 @@ def download_video(
         "socket_timeout": SOCKET_TIMEOUT_SEC,
         "overwrites": True,
     }
-    if proxy:
-        opts["proxy"] = proxy
+    if config.pc_proxy:
+        opts["proxy"] = config.pc_proxy
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([url])
+            call_with_retry(lambda: ydl.download([url]), config, "video download")
     except Exception as exc:
         raise FramesError(f"video download failed: {exc}") from exc
     produced = sorted(out_dir.glob("video.*"))
@@ -202,7 +204,7 @@ def extract_item_frames(
     frames_dir = item_dir / "frames"
     try:
         video = download_video(
-            video_url(item), item_id, config.pc_proxy, config.media_dir
+            video_url(item), item_id, config, config.media_dir
         )
         duration_ms = (item.get("duration_sec") or 0) * 1000
         if not duration_ms:

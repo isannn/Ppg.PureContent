@@ -54,8 +54,10 @@ def video_url(item: dict[str, Any]) -> str:
     return f"https://www.youtube.com/watch?v={item['ext_id']}"
 
 
-def download_audio(url: str, item_id: int, proxy: str | None, media_dir: Path) -> Path:
+def download_audio(url: str, item_id: int, config: Config, media_dir: Path) -> Path:
     """Download the audio track only (bestaudio) into media/items/<id>/."""
+    from .throttle import call_with_retry
+
     out_dir = media_dir / "items" / str(item_id)
     out_dir.mkdir(parents=True, exist_ok=True)
     opts: dict[str, Any] = {
@@ -67,11 +69,11 @@ def download_audio(url: str, item_id: int, proxy: str | None, media_dir: Path) -
         "socket_timeout": 30,
         "overwrites": True,
     }
-    if proxy:
-        opts["proxy"] = proxy
+    if config.pc_proxy:
+        opts["proxy"] = config.pc_proxy
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([url])
+            call_with_retry(lambda: ydl.download([url]), config, "audio download")
     except Exception as exc:
         raise ExtractError(f"audio download failed: {exc}") from exc
     produced = sorted(out_dir.glob("audio.*"))
@@ -155,7 +157,7 @@ def _transcriber_path(
     if not config.transcriber_cmd:
         raise ExtractError("no subtitles and transcriber not configured")
     url = video_url(item)
-    audio = download_audio(url, item["id"], config.pc_proxy, config.media_dir)
+    audio = download_audio(url, item["id"], config, config.media_dir)
     txt_path = run_transcriber(
         config.transcriber_cmd,
         audio,
@@ -178,7 +180,7 @@ def extract_item(conn, item: dict[str, Any], config: Config) -> ItemResult:
     url = video_url(item)
     db.set_item_extracting(conn, item_id)
     try:
-        subs = fetch_subs(url, config.pc_proxy)
+        subs = fetch_subs(url, config.pc_proxy, config)
         no_subs = subs is None
         if no_subs:
             cues, origin = _transcriber_path(item, config)

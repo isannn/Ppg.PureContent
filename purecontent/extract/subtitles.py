@@ -211,17 +211,22 @@ def get_video_info(video_url: str, proxy: str | None) -> dict[str, Any]:
     return info
 
 
-def fetch_track_text(track: Track, proxy: str | None) -> str:
+def fetch_track_text(track: Track, proxy: str | None, config) -> str:
     """Download a subtitle track body through yt-dlp's proxy-aware opener."""
     try:
         with yt_dlp.YoutubeDL(_ydl_opts(proxy)) as ydl:
-            with ydl.urlopen(track.url) as resp:
+            from .throttle import call_with_retry
+
+            resp_ctx = call_with_retry(
+                lambda: ydl.urlopen(track.url), config, "subtitle download"
+            )
+            with resp_ctx as resp:
                 return resp.read().decode("utf-8", errors="replace")
     except Exception as exc:
         raise SubtitleError(f"subtitle download failed: {exc}") from exc
 
 
-def fetch_subs(video_url: str, proxy: str | None) -> tuple[list[Cue], Track] | None:
+def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue], Track] | None:
     """Full subtitle path: metadata -> track pick -> fetch -> parse/dedup.
 
     Returns (cues, track) or None when no suitable track exists (FT-5).
@@ -232,7 +237,7 @@ def fetch_subs(video_url: str, proxy: str | None) -> tuple[list[Cue], Track] | N
         log.info("no ru/en subtitle tracks for %s", video_url)
         return None
     log.info("picked %s %s track (%s)", track.origin, track.lang, track.ext)
-    body = fetch_track_text(track, proxy)
+    body = fetch_track_text(track, proxy, config)
     cues = parse_track_payload(body, track.ext)
     if track.origin == "auto":
         cues = dedup_auto(cues)
