@@ -1,0 +1,217 @@
+"""FastAPI application: read-mostly catalog browser (FR-012)."""
+
+from __future__ import annotations
+
+import json
+import logging
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+
+from fastapi import FastAPI, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+
+from .. import db, ops
+from ..config import Config
+from .html import badge, esc, page, table
+
+log = logging.getLogger(__name__)
+
+PAGE_SIZE = 50
+_CHUNKS_PREVIEW = 5
+
+
+@contextmanager
+def _conn(config: Config) -> Iterator[Any]:
+    conn = db.get_conn(config.pg_conn)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def create_app(config: Config) -> FastAPI:
+    app = FastAPI(title="PureContent")
+    app.state.config = config
+
+    @app.get("/", response_class=HTMLResponse)
+    def dashboard() -> str:
+        with _conn(config) as conn:
+            matrix = db.status_matrix(conn)
+            chunks = db.chunk_counts(conn)
+            runs = db.recent_runs(conn, 8)
+            failed = db.top_failed_items(conn, 5)
+        kinds = sorted({k for k, _, _ in matrix})
+        statuses = sorted({s for _, s, _ in matrix})
+        counts = {(k, s): c for k, s, c in matrix}
+        rows = [
+            [f"<b>{esc(k)}</b>"] + [str(counts.get((k, s), 0)) for s in statuses]
+            for k in kinds
+        ]
+        body = "<h3>items</h3>" + table(["kind"] + statuses, rows)
+        body += "<h3>chunks</h3>" + table(["kind", "count"], chunks)
+        body += "<h3>recent runs</h3>" + table(
+            ["id", "kind", "status", "started", "stats", "error"],
+            [
+                [
+                    r["id"], esc(r["kind"]), badge(r["status"]),
+                    esc(r["started_at"].strftime("%m-%d %H:%M") if r["started_at"] else ""),
+                    esc(json.dumps(r["stats"], ensure_ascii=False)[:60]),
+                    esc(r["error"] or ""),
+                ]
+                for r in runs
+            ],
+        )
+        if failed:
+            body += "<h3>recent failed items</h3>" + table(
+                ["id", "kind", "status", "title"],
+                [
+                    [
+                        f'<a href="/items/{i["id"]}">{i["id"]}</a>',
+                        esc(i["kind"]), badge(i["status"]),
+                        esc((i["title"] or "")[:60]),
+                    ]
+                    for i in failed
+                ],
+            )
+        return page("dashboard", body)
+
+    @app.get("/sources", response_class=HTMLResponse)
+    def sources() -> str:
+        with _conn(config) as conn:
+            rows = conn.execute(
+                """SELECT s.id, s.kind, s.ref, s.title, s.enabled,
+                          COUNT(i.id) AS items, s.last_seen_at
+                   FROM sources s LEFT JOIN items i ON i.source_id = s.id
+                   GROUP BY s.id ORDER BY s.id"""
+            ).fetchall()
+        return page("sources", table(
+            ["id", "kind", "ref", "title", "enabled", "items", "last_seen"],
+            [
+                [
+                    r[0], esc(r[1]), esc(r[2]), esc(r[3]), r[4], r[5],
+                    esc(r[6].strftime("%m-%d %H:%M") if r[6] else ""),
+                ]
+                for r in rows
+            ],
+        ))
+
+    @app.get("/items", response_class=HTMLResponse)
+    def items(
+        kind: str | None = Query(None),
+        status: str | None = Query(None),
+        source_id: int | None = Query(None),
+        q: str | None = Query(None),
+        page_: int = Query(0, alias="page"),
+    ) -> str:
+        with _conn(config) as conn:
+            rows, total = db.items_page(
+                conn, kind=kind, status=status, source_id=source_id,
+                q=q, page=page_, size=PAGE_SIZE,
+            )
+        body = f"<p>total: {total}</p>" + table(
+            ["id", "kind", "status", "title", "ext_id", "source"],
+            [
+                [
+                    f'<a href="/items/{r["id"]}">{r["id"]}</a>',
+                    esc(r["kind"]), badge(r["status"]),
+                    esc((r["title"] or "")[:70]), esc(r["ext_id"][:30]),
+                    esc(r["source_ref"][:40]),
+                ]
+                for r in rows
+            ],
+        )
+        qs = f"kind={kind or ''}&status={status or ''}&source_id={source_id or ''}&q={q or ''}"
+        body += '<p class="pager">'
+        if page_ > 0:
+            body += f'<a href="/items?page={page_-1}&{qs}">← prev</a>'
+        if (page_ + 1) * PAGE_SIZE < total:
+            body += f'<a href="/items?page={page_+1}&{qs}">next →</a>'
+        body += "</p>"
+        return page(f"items — {total}", body)
+
+    @app.get("/items/{item_id}", response_class=HTMLResponse)
+    def item(request: Request, item_id: int, full: int = Query(0)) -> str:
+        with _conn(config) as conn:
+            it = db.item_detail(conn, item_id)
+        if not it:
+            return HTMLResponse(page("not found", "<p>item not found</p>"), status_code=404)
+        retry = (
+            f'<form class="retry" method="post" action="/items/{item_id}/retry">'
+            f'<button>retry → new</button></form>'
+            if it["status"] in ("failed", "needs_ocr")
+            else ""
+        )
+        body = table(["field", "value"], [
+            ["id", it["id"]],
+            ["kind", esc(it["kind"])],
+            ["status", badge(it["status"]) + " " + retry],
+            ["title", esc(it["title"])],
+            ["author", esc(it["author"])],
+            ["lang", esc(it["lang"])],
+            ["source", esc(it["source_ref"])],
+            ["ext_id", esc(it["ext_id"])],
+            ["published_at", esc(it["published_at"])],
+            ["path", esc(it["path"])],
+            ["meta", f"<pre>{esc(json.dumps(it['meta'], ensure_ascii=False, indent=2, default=str)[:3000])}</pre>"],
+        ])
+        if it["summaries"]:
+            body += "<h3>summaries</h3>" + "".join(
+                f"<h4>{esc(s['level'])} seq={s['seq']}</h4><pre>{esc(s['text'][:4000])}</pre>"
+                for s in it["summaries"]
+            )
+        if it["media"]:
+            body += "<h3>media</h3>" + "".join(
+                f'<p><img src="/media/{m["id"]}" style="max-width:320px"> '
+                f"t={m['t_ms']}ms {esc(m['path'])}</p>"
+                for m in it["media"][:20]
+            )
+        chunks = it["chunks"] if full else it["chunks"][:_CHUNKS_PREVIEW]
+        if chunks:
+            body += f"<h3>chunks ({len(it['chunks'])})</h3>"
+            body += "".join(
+                f"<h4>#{c['seq']} {esc(c['kind'])} {esc(c.get('heading') or '')}</h4>"
+                f"<pre>{esc(c['text'][:3000])}</pre>"
+                for c in chunks
+            )
+            if not full and len(it["chunks"]) > _CHUNKS_PREVIEW:
+                body += f'<p><a href="/items/{item_id}?full=1">show all {len(it["chunks"])} chunks</a></p>'
+        return page(f"item {item_id}", body)
+
+    @app.get("/media/{media_id}")
+    def media(media_id: int) -> FileResponse:
+        with _conn(config) as conn:
+            m = db.media_row(conn, media_id)
+        if not m:
+            return HTMLResponse("not found", status_code=404)
+        root = Path(config.media_dir).resolve()
+        path = (root / m["path"]).resolve()
+        if root not in path.parents or not path.is_file():
+            return HTMLResponse("not found", status_code=404)
+        return FileResponse(path)
+
+    @app.post("/items/{item_id}/retry")
+    def retry(item_id: int) -> RedirectResponse:
+        with _conn(config) as conn:
+            ops.run_retry(conn, item_id=item_id)
+        return RedirectResponse(f"/items/{item_id}", status_code=303)
+
+    @app.get("/runs", response_class=HTMLResponse)
+    def runs(limit: int = Query(50)) -> str:
+        with _conn(config) as conn:
+            rows = db.list_runs(conn, limit=limit)
+        return page("runs", table(
+            ["id", "kind", "status", "started", "finished", "stats", "error"],
+            [
+                [
+                    r["id"], esc(r["kind"]), badge(r["status"]),
+                    esc(r["started_at"].strftime("%m-%d %H:%M") if r["started_at"] else ""),
+                    esc(r["finished_at"].strftime("%m-%d %H:%M") if r["finished_at"] else ""),
+                    esc(json.dumps(r["stats"], ensure_ascii=False)[:60]),
+                    esc(r["error"] or ""),
+                ]
+                for r in rows
+            ],
+        ))
+
+    return app

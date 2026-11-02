@@ -930,3 +930,106 @@ def retry_items(
     )
     conn.commit()
     return len(ids), ids
+
+
+# --- web UI helpers (FR-012) --------------------------------------------------
+
+
+def items_page(
+    conn: psycopg.Connection,
+    kind: str | None = None,
+    status: str | None = None,
+    source_id: int | None = None,
+    q: str | None = None,
+    page: int = 0,
+    size: int = 50,
+) -> tuple[list[dict[str, Any]], int]:
+    """Paginated items for the web browser; returns (rows, total)."""
+    where = "TRUE"
+    params: list[Any] = []
+    if kind:
+        where += " AND i.kind = %s"
+        params.append(kind)
+    if status:
+        where += " AND i.status = %s"
+        params.append(status)
+    if source_id is not None:
+        where += " AND i.source_id = %s"
+        params.append(source_id)
+    if q:
+        where += " AND (i.title ILIKE %s OR i.ext_id ILIKE %s)"
+        params += [f"%{q}%", f"%{q}%"]
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM items i WHERE {where}", params
+    ).fetchone()[0]
+    rows = conn.execute(
+        f"""SELECT i.id, i.kind, i.ext_id, i.title, i.status,
+                   i.published_at, s.id AS sid, s.ref
+            FROM items i JOIN sources s ON s.id = i.source_id
+            WHERE {where} ORDER BY i.id DESC LIMIT %s OFFSET %s""",
+        params + [size, page * size],
+    ).fetchall()
+    return [
+        {
+            "id": r[0], "kind": r[1], "ext_id": r[2], "title": r[3],
+            "status": r[4], "published_at": r[5], "source_id": r[6],
+            "source_ref": r[7],
+        }
+        for r in rows
+    ], total
+
+
+def item_detail(conn: psycopg.Connection, item_id: int) -> dict[str, Any] | None:
+    """Full item view: item + source + chunks + summaries + media."""
+    row = conn.execute(
+        """SELECT i.*, s.ref AS source_ref, s.kind AS source_kind
+           FROM items i JOIN sources s ON s.id = i.source_id
+           WHERE i.id = %s""",
+        (item_id,),
+    ).fetchone()
+    if not row:
+        return None
+    cols = [d.name for d in conn.execute("SELECT * FROM items LIMIT 0").description]
+    item = dict(zip(cols, row[: len(cols)]))
+    item["source_ref"] = row[len(cols)]
+    item["source_kind"] = row[len(cols) + 1]
+    item["chunks"] = [
+        dict(zip(
+            [d.name for d in conn.execute("SELECT * FROM chunks LIMIT 0").description], r
+        ))
+        for r in conn.execute(
+            "SELECT * FROM chunks WHERE item_id = %s ORDER BY seq", (item_id,)
+        ).fetchall()
+    ]
+    item["summaries"] = [
+        dict(zip(
+            [d.name for d in conn.execute("SELECT * FROM summaries LIMIT 0").description], r
+        ))
+        for r in conn.execute(
+            "SELECT * FROM summaries WHERE item_id = %s ORDER BY level, seq",
+            (item_id,),
+        ).fetchall()
+    ]
+    item["media"] = [
+        dict(zip(
+            [d.name for d in conn.execute("SELECT * FROM media LIMIT 0").description], r
+        ))
+        for r in conn.execute(
+            "SELECT * FROM media WHERE item_id = %s ORDER BY t_ms NULLS LAST",
+            (item_id,),
+        ).fetchall()
+    ]
+    return item
+
+
+def media_row(conn: psycopg.Connection, media_id: int) -> dict[str, Any] | None:
+    """Single media row for file serving."""
+    r = conn.execute(
+        "SELECT id, item_id, kind, path, size_bytes FROM media WHERE id = %s",
+        (media_id,),
+    ).fetchone()
+    if not r:
+        return None
+    return {
+        "id": r[0], "item_id": r[1], "kind": r[2], "path": r[3], "size_bytes": r[4]
+    }
