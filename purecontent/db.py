@@ -1033,3 +1033,35 @@ def media_row(conn: psycopg.Connection, media_id: int) -> dict[str, Any] | None:
     return {
         "id": r[0], "item_id": r[1], "kind": r[2], "path": r[3], "size_bytes": r[4]
     }
+
+
+def items_for_ocr(
+    conn: psycopg.Connection,
+    item_id: int | None = None,
+    source_id: int | None = None,
+    limit: int | None = None,
+    force: bool = False,
+) -> list[dict[str, Any]]:
+    """Book items eligible for OCR (needs_ocr; +failed with force)."""
+    statuses = ["needs_ocr"] if not force else ["needs_ocr", "failed"]
+    sql = """
+        SELECT i.id, i.ext_id, i.title, i.path, i.status, i.meta
+        FROM items i JOIN sources s ON s.id = i.source_id
+        WHERE i.kind = 'book' AND i.status = ANY(%s)
+    """
+    params: list[Any] = [statuses]
+    if item_id is not None:
+        sql += " AND i.id = %s"
+        params.append(item_id)
+    elif source_id is not None:
+        sql += " AND i.source_id = %s"
+        params.append(source_id)
+    sql += " ORDER BY i.id"
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
+    return [
+        {"id": r[0], "ext_id": r[1], "title": r[2], "path": r[3],
+         "status": r[4], "meta": r[5]}
+        for r in conn.execute(sql, params).fetchall()
+    ]

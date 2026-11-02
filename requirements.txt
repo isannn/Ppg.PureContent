@@ -6,3 +6,4 @@ PySocks>=1.7        # socks5 support for yt-dlp when PC_PROXY=socks5://...
 pypdf>=6.21         # PDF docinfo/pages for book scan (FR-006)
 fastapi>=0.115      # web UI (FR-012)
 uvicorn>=0.30       # ASGI server for web UI (FR-012)
+pymupdf

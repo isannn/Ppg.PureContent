@@ -21,6 +21,8 @@ class Config:
     transcriber_timeout_sec: int      # subprocess timeout for the transcriber
     ffmpeg_bin: str                   # ffmpeg executable (PATH or absolute)
     subscope_conn: str | None         # read-only DSN for db_subscope (FR-008)
+    ocr_cmd: str | None               # external OCR cmd template {image}/{out} (FR-013)
+    ocr_timeout_sec: int              # per-page OCR timeout (FR-013)
 
 
 def load_config() -> Config:
@@ -42,4 +44,6 @@ def load_config() -> Config:
         ),
         ffmpeg_bin=os.environ.get("FFMPEG_BIN", "ffmpeg"),
         subscope_conn=os.environ.get("SUBSCOPE_CONN") or None,
+        ocr_cmd=os.environ.get("OCR_CMD") or None,
+        ocr_timeout_sec=int(os.environ.get("OCR_TIMEOUT_SEC", "120")),
     )
