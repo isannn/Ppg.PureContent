@@ -1196,3 +1196,72 @@ def _now_iso() -> str:
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc).isoformat()
+
+
+# --- post media helpers (FR-018) -----------------------------------------------
+
+
+def insert_media_row(
+    conn: psycopg.Connection,
+    item_id: int,
+    kind: str,
+    path: str,
+    size_bytes: int | None = None,
+    meta: dict[str, Any] | None = None,
+) -> int | None:
+    """Insert a media row; None on (item_id, path) conflict."""
+    r = conn.execute(
+        """
+        INSERT INTO media (item_id, kind, t_ms, path, size_bytes, meta)
+        VALUES (%s, %s, NULL, %s, %s, %s)
+        ON CONFLICT (item_id, path) DO NOTHING
+        RETURNING id
+        """,
+        (item_id, kind, path, size_bytes, Jsonb(meta or {})),
+    ).fetchone()
+    return r[0] if r else None
+
+
+def media_rows_for_pull(
+    conn: psycopg.Connection,
+    source_id: int | None = None,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """post_media rows not yet pulled (file_present=false)."""
+    sql = """
+        SELECT m.id, m.item_id, m.path, m.meta
+        FROM media m JOIN items i ON i.id = m.item_id
+        WHERE m.kind = 'post_media'
+          AND (m.meta->>'file_present' IS NULL
+               OR m.meta->>'file_present' = 'false')
+    """
+    params: list[Any] = []
+    if source_id is not None:
+        sql += " AND i.source_id = %s"
+        params.append(source_id)
+    sql += " ORDER BY m.id"
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
+    return [
+        {"id": r[0], "item_id": r[1], "path": r[2], "meta": r[3]}
+        for r in conn.execute(sql, params).fetchall()
+    ]
+
+
+def mark_media_pulled(
+    conn: psycopg.Connection, media_id: int, path: str
+) -> None:
+    conn.execute(
+        "UPDATE media SET path = %s, meta = meta || %s::jsonb WHERE id = %s",
+        (path, Jsonb({"file_present": True, "pulled_at": _now_iso()}), media_id),
+    )
+    conn.commit()
+
+
+def mark_media_error(conn: psycopg.Connection, media_id: int, error: str) -> None:
+    conn.execute(
+        "UPDATE media SET meta = meta || %s::jsonb WHERE id = %s",
+        (Jsonb({"pull_error": error}), media_id),
+    )
+    conn.commit()

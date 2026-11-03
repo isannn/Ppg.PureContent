@@ -322,6 +322,7 @@ def test_transcriber_path_not_configured(tmp_path) -> None:
         yt_max_retries=3,
         yt_backoff_sec=30.0,
         yt_retry_after_hours=1.0,
+        subscope_media_dir=None,
     )
     item = {"id": 1, "ext_id": "x", "meta": {}}
     # fails before any audio download when the transcriber is not configured

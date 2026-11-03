@@ -59,6 +59,7 @@ def test_status_without_pg_conn_returns_1(
             yt_max_retries=3,
             yt_backoff_sec=30.0,
             yt_retry_after_hours=1.0,
+            subscope_media_dir=None,
         ),
     )
     assert main(["status"]) == 1

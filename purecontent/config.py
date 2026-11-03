@@ -27,6 +27,7 @@ class Config:
     yt_max_retries: int               # 429 retries per request (FR-015)
     yt_backoff_sec: float             # base backoff seconds (FR-015)
     yt_retry_after_hours: float       # auto-retry failed after N hours (FR-015)
+    subscope_media_dir: str | None    # SubScope media store root (FR-018)
 
 
 def load_config() -> Config:
@@ -54,4 +55,5 @@ def load_config() -> Config:
         yt_max_retries=int(os.environ.get("PC_YT_MAX_RETRIES", "3")),
         yt_backoff_sec=float(os.environ.get("PC_YT_BACKOFF_SEC", "30")),
         yt_retry_after_hours=float(os.environ.get("PC_YT_RETRY_AFTER_SEC", "3600")) / 3600,
+        subscope_media_dir=os.environ.get("SUBSCOPE_MEDIA_DIR") or None,
     )
