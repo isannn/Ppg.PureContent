@@ -449,6 +449,7 @@ _CHUNK_KIND_FOR = {
     "book": "chapter",
     "post": "post_text",
     "digest": "post_text",
+    "album": "post_text",
 }
 
 

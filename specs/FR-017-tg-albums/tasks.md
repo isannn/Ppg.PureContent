@@ -6,5 +6,5 @@ Jira-ключи: FR-017 = PC-20.
 
 | # | Ветка | Задача | Статус |
 |---|-------|--------|--------|
-| task-39 | `tasks/task-39-albums-core` | `ingest/albums.py` (album_groups, posts_of_group, build_album_text, run_album); `db.py` `_CHUNK_KIND_FOR + album`; `tests/test_albums.py` | TODO (PC-37) |
-| task-40 | `tasks/task-40-albums-cli` | `cli.py` `album`; живой AC | TODO (PC-38) |
+| task-39 | `tasks/task-39-albums-core` | `ingest/albums.py` (album_groups, posts_of_group, build_album_text, run_album); `db.py` `_CHUNK_KIND_FOR + album`; `tests/test_albums.py` | DONE (PC-37) |
+| task-40 | `tasks/task-40-albums-cli` | `cli.py` `album`; живой AC | DONE (PC-38) |

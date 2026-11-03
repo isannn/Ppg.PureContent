@@ -39,11 +39,12 @@
 
 ## Критерии приёмки
 
-- [ ] AC-1: `album` на живом каталоге → album-items с chunk и
-  `meta.member_ids`; у членов — `meta.album_of`.
-- [ ] AC-2: повторный `album` → 0 создано (инкремент по ext_id);
-  `summarize --kind album` подхватывает album-items.
-- [ ] AC-3: `runs(kind='album')` со stats; `pytest` зелёный.
+- [x] AC-1: `album` → **2111 album-items** (26642..28752) с
+  chunk + `meta.member_ids`; **7833 членов** с `meta.album_of`.
+- [x] AC-2: повторный `album` → `albums_created=0` — инкремент;
+  `album` в `_CHUNK_KIND_FOR` → `summarize --kind album` готов.
+- [x] AC-3: `runs(kind='album')` ok со stats; `pytest` — 169
+  зелёных.
 
 ## Out of scope
 

@@ -217,6 +217,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_dg.add_argument("--source", type=int, dest="source_id")
     p_dg.add_argument("--date", help="single day YYYY-MM-DD")
     p_dg.add_argument("--force", action="store_true", help="rebuild existing digests")
+    p_al = sub.add_parser(
+        "album", help="album items from tg grouped_id posts (FR-017)"
+    )
+    p_al.add_argument("--source", type=int, dest="source_id")
+    p_al.add_argument("--force", action="store_true", help="rebuild existing albums")
     return parser
 
 
@@ -260,6 +265,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_web(args, config)
         elif args.command == "digest":
             return _cmd_digest(args, config)
+        elif args.command == "album":
+            return _cmd_album(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -486,6 +493,29 @@ def _cmd_digest(args: argparse.Namespace, config: Config) -> int:
             raise
         db.run_finish(conn, run_id, "ok", stats)
         log.info("digest done: %s", stats)
+        return 0
+    finally:
+        conn.close()
+
+
+# --- album command (FR-017) -----------------------------------------------------
+
+
+def _cmd_album(args: argparse.Namespace, config: Config) -> int:
+    from .ingest import albums
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        run_id = db.run_start(conn, "album")
+        try:
+            stats = albums.run_album(
+                conn, config, args.source_id, args.force
+            )
+        except Exception as exc:
+            db.run_finish(conn, run_id, "error", error=str(exc))
+            raise
+        db.run_finish(conn, run_id, "ok", stats)
+        log.info("album done: %s", stats)
         return 0
     finally:
         conn.close()
