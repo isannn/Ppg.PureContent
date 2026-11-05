@@ -255,6 +255,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ins.add_argument("--name", default="PureContent")
     p_ins.add_argument("--dry", action="store_true", help="print only")
     p_ins.add_argument("--uninstall", action="store_true", help="remove task")
+    p_dd = sub.add_parser(
+        "dedup", help="mark cross-source duplicates (FR-025)"
+    )
+    p_dd.add_argument("--source", type=int, dest="source_id")
+    p_dd.add_argument("--dry", action="store_true", help="report only")
     return parser
 
 
@@ -309,6 +314,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_search(args, config)
         elif args.command == "install":
             return _cmd_install(args, config)
+        elif args.command == "dedup":
+            return _cmd_dedup(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -616,6 +623,29 @@ def _cmd_install(args: argparse.Namespace, config: Config) -> int:
     return install.install(
         args.schedule, args.time_str, args.name, args.dry
     )
+
+
+# --- dedup command (FR-025) -----------------------------------------------------
+
+
+def _cmd_dedup(args: argparse.Namespace, config: Config) -> int:
+    from .ingest import dedup
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        run_id = db.run_start(conn, "dedup")
+        try:
+            stats = dedup.run_dedup(
+                conn, config, args.source_id, args.dry
+            )
+        except Exception as exc:
+            db.run_finish(conn, run_id, "error", error=str(exc))
+            raise
+        db.run_finish(conn, run_id, "ok", stats)
+        log.info("dedup done: %s", stats)
+        return 0
+    finally:
+        conn.close()
 
 
 # --- roots / scan commands (FR-006) ------------------------------------------

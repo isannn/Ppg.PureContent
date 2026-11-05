@@ -4,4 +4,4 @@ N — глобальный счётчик (FR-024 → task-51). Jira: FR-025 = P
 
 | # | Ветка | Задача | Статус |
 |---|-------|--------|--------|
-| task-52 | `tasks/task-52-dedup` | `dedup.py` dup_groups + run_dedup; `cli.py` `dedup`; тесты | TODO (PC-50) |
+| task-52 | `tasks/task-52-dedup` | `dedup.py` dup_groups + run_dedup; `cli.py` `dedup`; тесты | DONE (PC-50) |
