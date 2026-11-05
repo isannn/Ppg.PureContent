@@ -99,6 +99,23 @@ def map_post(post: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+import re as _re
+
+_URL_ONLY = _re.compile(r"^https?://\S+\s*$")
+
+
+def is_noisy(post: dict[str, Any]) -> str | None:
+    """Drop-reason for a noisy post, or None (FR-027)."""
+    text = (post.get("text") or "").strip()
+    if text.startswith("[service]"):
+        return "service"
+    if _URL_ONLY.match(text):
+        return "url-only"
+    if len(text) < 20 and not (post.get("media") or []):
+        return "short"
+    return None
+
+
 def run_import(
     cconn, sconn, source_id: int | None = None
 ) -> dict[str, int]:
@@ -120,11 +137,19 @@ def run_import(
             sid = db.upsert_source(cconn, "tg_channel", ref, title, meta)
             existing = db.existing_ext_ids(cconn, sid)
             stats = {"posts_seen": 0, "items_new": 0,
-                     "chunks_total": 0, "posts_skipped_empty": 0}
+                     "chunks_total": 0, "posts_skipped_empty": 0,
+                     "dropped": 0, "drop_reasons": {}}
             pending: list[dict[str, Any]] = []
             for post in fetch_posts(sconn, tg["id"]):
                 stats["posts_seen"] += 1
                 if str(post["msg_id"]) in existing:
+                    continue
+                reason = is_noisy(post)
+                if reason:
+                    stats["dropped"] += 1
+                    stats["drop_reasons"][reason] = (
+                        stats["drop_reasons"].get(reason, 0) + 1
+                    )
                     continue
                 item = map_post(post)
                 if not (item["text"] or "").strip():

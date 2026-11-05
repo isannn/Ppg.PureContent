@@ -44,3 +44,13 @@ def test_parser_import() -> None:
     assert args.command == "import" and args.import_cmd == "subscope"
     args2 = build_parser().parse_args(["import", "subscope", "5"])
     assert args2.source_id == 5
+
+
+def test_is_noisy() -> None:
+    from purecontent.ingest.subscope import is_noisy
+
+    assert is_noisy({"text": "[service] MessageActionChannelCreate"}) == "service"
+    assert is_noisy({"text": "hi"}) == "short"
+    assert is_noisy({"text": "hi", "media": [{"type": "photo"}]}) is None
+    assert is_noisy({"text": "https://x.com/abc"}) == "url-only"
+    assert is_noisy({"text": "нормальный длинный пост про физику и механику"}) is None

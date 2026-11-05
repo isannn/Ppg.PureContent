@@ -20,7 +20,7 @@ gate при `import subscope`: фильтрация по правилам до �
 
 ## Критерии приёмки
 
-- [ ] AC-1: повторный `import subscope` → dropped=0 (всё уже);
+- [x] AC-1: повторный `import subscope` → dropped=0 (всё уже);
   `is_noisy` на фикстурах — service/short/url detected.
-- [ ] AC-2: `runs(kind='import')` со stats включая drop_reasons.
-- [ ] AC-3: `pytest` зелёный.
+- [x] AC-2: `runs(kind='import')` со stats включая drop_reasons.
+- [x] AC-3: `pytest` зелёный.
