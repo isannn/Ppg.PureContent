@@ -231,6 +231,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_mpull = md_sub.add_parser("pull", help="copy files from SUBSCOPE_MEDIA_DIR")
     p_mpull.add_argument("--source", type=int, dest="source_id")
     p_mpull.add_argument("--limit", type=int)
+    p_srch = sub.add_parser(
+        "search", help="full-text search over chunks (FR-019)"
+    )
+    p_srch.add_argument("query", help="search query (websearch syntax)")
+    p_srch.add_argument("--kind", help="chunk kind: transcript|chapter|post_text")
+    p_srch.add_argument("--item-kind", dest="item_kind", help="item kind filter")
+    p_srch.add_argument("--source", type=int, dest="source_id")
+    p_srch.add_argument("--limit", type=int, default=20)
     return parser
 
 
@@ -278,6 +286,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_album(args, config)
         elif args.command == "media":
             return _cmd_media(args, config)
+        elif args.command == "search":
+            return _cmd_search(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -551,6 +561,24 @@ def _cmd_media(args: argparse.Namespace, config: Config) -> int:
             raise
         db.run_finish(conn, run_id, "ok", stats)
         log.info("media %s done: %s", args.media_cmd, stats)
+        return 0
+    finally:
+        conn.close()
+
+
+# --- search command (FR-019) ----------------------------------------------------
+
+
+def _cmd_search(args: argparse.Namespace, config: Config) -> int:
+    from . import search
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        stats = search.run_search(
+            conn, config, args.query, args.kind, args.source_id,
+            args.item_kind, args.limit,
+        )
+        log.info("search done: %s", stats)
         return 0
     finally:
         conn.close()

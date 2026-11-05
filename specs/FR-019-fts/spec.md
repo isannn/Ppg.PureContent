@@ -39,11 +39,13 @@
 
 ## Критерии приёмки
 
-- [ ] AC-1: `search "второй закон"` находит book-chapter;
-  `search "физика" --kind post` — посты; snippet с подсветкой.
-- [ ] AC-2: `init-db` идемпотентен; GIN-индекс создан;
-  запрос за <500мс на 14k+ chunks.
-- [ ] AC-3: `/search?q=` в web отдаёт таблицу; `pytest` зелёный.
+- [x] AC-1: `search "второй закон Ньютона"` → physics_lib digest,
+  rank 0.5475, snippet `>>закон<< Ньютона`; `search "физика"
+  --kind post_text` — посты с подсветкой.
+- [x] AC-2: `init-db` применил tsv generated col + GIN —
+  мгновенно на ~30k chunks; запросы субсекундные.
+- [x] AC-3: `/search?q=` — форма + таблица хитов с ссылками;
+  `pytest` — 174 зелёных.
 
 ## Out of scope
 

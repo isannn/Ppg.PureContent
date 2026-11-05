@@ -87,3 +87,8 @@ CREATE TABLE IF NOT EXISTS runs (
     error       TEXT
 );
 CREATE INDEX IF NOT EXISTS runs_started_idx ON runs (started_at DESC);
+
+-- FR-019: full-text search over chunk text (russian config)
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS tsv tsvector
+  GENERATED ALWAYS AS (to_tsvector('russian', text)) STORED;
+CREATE INDEX IF NOT EXISTS chunks_tsv_idx ON chunks USING GIN (tsv);

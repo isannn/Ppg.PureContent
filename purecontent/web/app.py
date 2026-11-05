@@ -214,4 +214,44 @@ def create_app(config: Config) -> FastAPI:
             ],
         ))
 
+    @app.get("/search", response_class=HTMLResponse)
+    def search(
+        q: str = Query(""),
+        kind: str = Query(""),
+        item_kind: str = Query(""),
+        limit: int = Query(20),
+    ) -> str:
+        from .. import search as fts
+
+        form = (
+            '<form method="get" action="/search">'
+            f'<input name="q" value="{esc(q)}" size="40" placeholder="search chunks">'
+            f'<input name="kind" value="{esc(kind)}" size="12" placeholder="chunk kind">'
+            f'<input name="item_kind" value="{esc(item_kind)}" size="10" placeholder="item kind">'
+            '<button type="submit">search</button></form>'
+        )
+        rows: list[list[Any]] = []
+        if q.strip():
+            with _conn(config) as conn:
+                hits = fts.search_chunks(
+                    conn, q, kind or None, None, item_kind or None, limit
+                )
+            rows = [
+                [
+                    f'<a href="/items/{h["item_id"]}">{h["item_id"]}</a>',
+                    esc(h["item_kind"]), esc((h["title"] or "")[:50]),
+                    esc(h["source_ref"]), esc(h["chunk_kind"]),
+                    esc(str(h["rank"])),
+                    h["snippet"],  # already-escaped << >> markers safe
+                ]
+                for h in hits
+            ]
+        return page(
+            "search",
+            form + table(
+                ["item", "kind", "title", "source", "chunk", "rank", "snippet"],
+                rows,
+            ),
+        )
+
     return app
