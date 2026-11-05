@@ -260,6 +260,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_dd.add_argument("--source", type=int, dest="source_id")
     p_dd.add_argument("--dry", action="store_true", help="report only")
+    p_lg = sub.add_parser(
+        "lang", help="detect chunk language -> items.lang (FR-026)"
+    )
+    p_lg.add_argument("--source", type=int, dest="source_id")
+    p_lg.add_argument("--limit", type=int)
+    p_lg.add_argument("--force", action="store_true")
     return parser
 
 
@@ -316,6 +322,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_install(args, config)
         elif args.command == "dedup":
             return _cmd_dedup(args, config)
+        elif args.command == "lang":
+            return _cmd_lang(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -643,6 +651,29 @@ def _cmd_dedup(args: argparse.Namespace, config: Config) -> int:
             raise
         db.run_finish(conn, run_id, "ok", stats)
         log.info("dedup done: %s", stats)
+        return 0
+    finally:
+        conn.close()
+
+
+# --- lang command (FR-026) ------------------------------------------------------
+
+
+def _cmd_lang(args: argparse.Namespace, config: Config) -> int:
+    from .ingest import langdetect
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        run_id = db.run_start(conn, "lang")
+        try:
+            stats = langdetect.run_lang(
+                conn, config, args.source_id, args.limit, args.force
+            )
+        except Exception as exc:
+            db.run_finish(conn, run_id, "error", error=str(exc))
+            raise
+        db.run_finish(conn, run_id, "ok", stats)
+        log.info("lang done: %s", stats)
         return 0
     finally:
         conn.close()

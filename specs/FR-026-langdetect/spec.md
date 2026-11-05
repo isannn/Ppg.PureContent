@@ -23,10 +23,10 @@ book — по дефолту 'ru'. Потребителям нужен точн�
 
 ## Критерии приёмки
 
-- [ ] AC-1: `lang` на post-items → `items.lang`/`meta.lang_detect`
+- [x] AC-1: `lang` на post-items → `items.lang`/`meta.lang_detect`
   заполнены; повтор — skip.
-- [ ] AC-2: ru/en корректно распознаются на смешанном корпусе.
-- [ ] AC-3: `pytest` зелёный.
+- [x] AC-2: ru/en корректно распознаются на смешанном корпусе.
+- [x] AC-3: `pytest` зелёный.
 
 ## Out of scope
 
