@@ -222,6 +222,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_al.add_argument("--source", type=int, dest="source_id")
     p_al.add_argument("--force", action="store_true", help="rebuild existing albums")
+    p_md = sub.add_parser(
+        "media", help="tg post media register/pull (FR-018)"
+    )
+    md_sub = p_md.add_subparsers(dest="media_cmd", required=True)
+    p_mreg = md_sub.add_parser("register", help="register media rows from meta.media")
+    p_mreg.add_argument("--source", type=int, dest="source_id")
+    p_mpull = md_sub.add_parser("pull", help="copy files from SUBSCOPE_MEDIA_DIR")
+    p_mpull.add_argument("--source", type=int, dest="source_id")
+    p_mpull.add_argument("--limit", type=int)
     return parser
 
 
@@ -267,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_digest(args, config)
         elif args.command == "album":
             return _cmd_album(args, config)
+        elif args.command == "media":
+            return _cmd_media(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -516,6 +527,30 @@ def _cmd_album(args: argparse.Namespace, config: Config) -> int:
             raise
         db.run_finish(conn, run_id, "ok", stats)
         log.info("album done: %s", stats)
+        return 0
+    finally:
+        conn.close()
+
+
+# --- media command (FR-018) -----------------------------------------------------
+
+
+def _cmd_media(args: argparse.Namespace, config: Config) -> int:
+    from .ingest import postmedia
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        run_id = db.run_start(conn, "media")
+        try:
+            stats = postmedia.run_media(
+                conn, config, args.media_cmd, args.source_id,
+                getattr(args, "limit", None),
+            )
+        except Exception as exc:
+            db.run_finish(conn, run_id, "error", error=str(exc))
+            raise
+        db.run_finish(conn, run_id, "ok", stats)
+        log.info("media %s done: %s", args.media_cmd, stats)
         return 0
     finally:
         conn.close()

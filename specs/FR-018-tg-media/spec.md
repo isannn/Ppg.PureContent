@@ -41,12 +41,12 @@ web `/media/{id}`.
 
 ## Критерии приёмки
 
-- [ ] AC-1: `media register` → media-rows kind='post_media' для
-  4888 постов (по meta.media); повтор — 0 новых.
-- [ ] AC-2: `media pull` без `SUBSCOPE_MEDIA_DIR` → skip; с
-  тестовой папкой → файлы копируются, `file_present=true`,
-  `/media/{id}` отдаёт контент.
-- [ ] AC-3: `runs(kind='media')` со stats; `pytest` зелёный.
+- [x] AC-1: `media register` → **3749 post_media rows** из 4888
+  постов; повтор — `registered=0`, skipped_dup=3749.
+- [x] AC-2: pull без dir → `skipped`; с тестовым стором →
+  file `tg/6000/6505.jpg`, `file_present=true`; missing файлы →
+  `pull_error`, прогон не падает.
+- [x] AC-3: `runs(kind='media')` со stats; `pytest` — 172 зелёных.
 
 ## Out of scope
 

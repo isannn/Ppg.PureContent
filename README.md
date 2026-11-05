@@ -45,6 +45,8 @@ python -m purecontent digest [--source ID] [--date YYYY-MM-DD] [--force]
                                           # дневные дайджесты tg-каналов (FR-016)
 python -m purecontent album [--source ID] [--force]
                                           # альбомы по grouped_id → kind='album' (FR-017)
+python -m purecontent media register|pull [--source ID] [--limit N]
+                                          # tg-медиа rows + pull из SUBSCOPE_MEDIA_DIR (FR-018)
                                           # LLM map-reduce выжимки → summaries (FR-005)
 python -m purecontent roots add|remove|list           # реестр библиотеки книг (FR-006)
 python -m purecontent scan [root_id]                  # обход корней → book items
