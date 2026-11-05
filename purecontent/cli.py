@@ -244,6 +244,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_srch.add_argument("--item-kind", dest="item_kind", help="item kind filter")
     p_srch.add_argument("--source", type=int, dest="source_id")
     p_srch.add_argument("--limit", type=int, default=20)
+    p_ins = sub.add_parser(
+        "install", help="register `run` in OS scheduler (FR-022)"
+    )
+    p_ins.add_argument("--schedule", default="daily",
+                       choices=["daily", "hourly", "weekly"])
+    p_ins.add_argument("--time", dest="time_str", default="03:00")
+    p_ins.add_argument("--name", default="PureContent")
+    p_ins.add_argument("--dry", action="store_true", help="print only")
+    p_ins.add_argument("--uninstall", action="store_true", help="remove task")
     return parser
 
 
@@ -293,6 +302,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_media(args, config)
         elif args.command == "search":
             return _cmd_search(args, config)
+        elif args.command == "install":
+            return _cmd_install(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -587,6 +598,19 @@ def _cmd_search(args: argparse.Namespace, config: Config) -> int:
         return 0
     finally:
         conn.close()
+
+
+# --- install command (FR-022) ---------------------------------------------------
+
+
+def _cmd_install(args: argparse.Namespace, config: Config) -> int:
+    from . import install
+
+    if args.uninstall:
+        return install.uninstall(args.name)
+    return install.install(
+        args.schedule, args.time_str, args.name, args.dry
+    )
 
 
 # --- roots / scan commands (FR-006) ------------------------------------------

@@ -33,11 +33,10 @@ crontab-строка на Linux.
 
 ## Критерии приёмки
 
-- [ ] AC-1: `install --dry` печатает schtasks-команду;
-  `install` регистрирует задачу в Task Scheduler (видно в
-  `schtasks /query /tn PureContent`).
-- [ ] AC-2: `install --uninstall` снимает задачу.
-- [ ] AC-3: `pytest` зелёный.
+- [x] AC-1: `install --dry` печатает schtasks-команду;
+  `install` → `SUCCESS: task "PureContent" created`.
+- [x] AC-2: `--uninstall` → `SUCCESS: task deleted`.
+- [x] AC-3: `pytest` — 190 зелёных (190=186+4 install).
 
 ## Out of scope
 
