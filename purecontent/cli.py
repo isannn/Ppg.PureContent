@@ -184,6 +184,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--no-chunks", action="store_true", help="omit chunks")
     p_exp.add_argument("--no-summaries", action="store_true", help="omit summaries")
     p_exp.add_argument("--no-media", action="store_true", help="omit media")
+    p_exp.add_argument("--since", help="only items created after ISO dt (FR-021)")
+    p_exp.add_argument("--watermark", help="state json file with last_export (FR-021)")
+    p_exp.add_argument("--format", default="json",
+                       choices=["json", "ig", "cn"],
+                       help="json|ig(InterviewGrocker)|cn(CurriculumNova) (FR-021)")
     p_ret = sub.add_parser(
         "retry", help="reset failed items back to new (FR-009)"
     )
@@ -670,6 +675,9 @@ def _cmd_export(args: argparse.Namespace, config: Config) -> int:
             no_chunks=args.no_chunks,
             no_summaries=args.no_summaries,
             no_media=args.no_media,
+            since=args.since,
+            watermark=args.watermark,
+            fmt=args.format,
         )
     finally:
         conn.close()

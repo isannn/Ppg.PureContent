@@ -40,11 +40,14 @@
 
 ## Критерии приёмки
 
-- [ ] AC-1: `export --since <вчера>` → только новые items;
-  `--watermark` → инкремент со второго прогона.
-- [ ] AC-2: `--format ig` → post/album с text+summary;
-  `--format cn` → book/video с sections.
-- [ ] AC-3: `runs(kind='export')` со stats; `pytest` зелёный.
+- [x] AC-1: `export --since 2026-11-02 --kind post` → 2 items;
+  `--watermark` → 1-й прогон items+метка, 2-й → `items=0`.
+  Используется `items.fetched_at` (created_at нет в схеме).
+- [x] AC-2: `--format ig` → [id,kind,source_ref,published_at,
+  text,summary]; `--format cn` → [id,kind,source_ref,title,
+  lang,sections[]] (только book/video).
+- [x] AC-3: `runs` audit сохранён в `_cmd_export`; `pytest` —
+  186 зелёных.
 
 ## Out of scope
 

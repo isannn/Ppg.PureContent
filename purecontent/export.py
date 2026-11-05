@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any, Iterator
 
@@ -28,6 +29,7 @@ def fetch_items(
     kind: str | None = None,
     status: str | None = None,
     limit: int | None = None,
+    since: str | None = None,
 ) -> list[dict[str, Any]]:
     """Items + parent source row for the dump (FT-1/FT-2)."""
     sql = """
@@ -53,6 +55,9 @@ def fetch_items(
     if status is not None:
         sql += " AND i.status = %s"
         params.append(status)
+    if since is not None:
+        sql += " AND i.fetched_at > %s::timestamptz"
+        params.append(since)
     sql += " ORDER BY i.id"
     if limit is not None:
         sql += " LIMIT %s"
@@ -121,6 +126,88 @@ def build_dump(
     }
 
 
+# --- incremental export + consumer formats (FR-021) ---------------------------
+
+
+def read_watermark(path: str) -> str | None:
+    """Read {last_export} from a state file; None if absent."""
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))["last_export"]
+    except (FileNotFoundError, KeyError, json.JSONDecodeError):
+        return None
+
+
+def write_watermark(path: str, ts: str) -> None:
+    """Atomic write of {last_export} via tmp+rename."""
+    tmp = Path(f"{path}.tmp")
+    tmp.write_text(json.dumps({"last_export": ts}), encoding="utf-8")
+    import os
+
+    os.replace(tmp, path)
+
+
+def _item_summary(item: dict[str, Any]) -> str | None:
+    for s in item.get("summaries", []):
+        if s["level"] == "item":
+            return s["text"]
+    return None
+
+
+def format_ig(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """InterviewGrocker rows: post/album text+summary (FT-3)."""
+    out = []
+    for it in items:
+        text = it["chunks"][0]["text"] if it.get("chunks") else None
+        out.append({
+            "id": it["id"], "kind": it["kind"],
+            "source_ref": it["source"]["ref"],
+            "published_at": it["published_at"],
+            "text": text,
+            "summary": _item_summary(it),
+        })
+    return out
+
+
+def format_cn(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """CurriculumNova rows: book/video sections with summaries (FT-3)."""
+    out = []
+    for it in items:
+        if it["kind"] not in ("book", "video"):
+            continue
+        summaries = {
+            s["seq"]: s["text"]
+            for s in it.get("summaries", [])
+            if s["level"] == "section"
+        }
+        sections = [
+            {
+                "seq": c["seq"],
+                "heading": c.get("heading"),
+                "text": c["text"],
+                "summary": summaries.get(c["seq"]),
+            }
+            for c in it.get("chunks", [])
+        ]
+        out.append({
+            "id": it["id"], "kind": it["kind"],
+            "source_ref": it["source"]["ref"],
+            "title": it["title"], "lang": it["lang"],
+            "sections": sections,
+        })
+    return out
+
+
+def build_consumer_dump(
+    items: list[dict[str, Any]], fmt: str
+) -> dict[str, Any] | list[dict[str, Any]]:
+    """Dispatch on format: json (default structure) | ig | cn."""
+    if fmt == "ig":
+        return format_ig(items)
+    if fmt == "cn":
+        return format_cn(items)
+    raise ExportError(f"unknown format: {fmt}")
+
+
 def run_export(
     conn,
     item_id: int | None = None,
@@ -131,9 +218,14 @@ def run_export(
     no_chunks: bool = False,
     no_summaries: bool = False,
     no_media: bool = False,
+    since: str | None = None,
+    watermark: str | None = None,
+    fmt: str = "json",
 ) -> str:
     """Build the dump and serialize to JSON (deterministic order, FT-5)."""
-    items = fetch_items(conn, item_id, source_id, kind, status, limit)
+    if watermark and since is None:
+        since = read_watermark(watermark)
+    items = fetch_items(conn, item_id, source_id, kind, status, limit, since)
     ids = [i["id"] for i in items]
     children: dict[str, dict[int, list[dict[str, Any]]]] = {}
     if not no_chunks:
@@ -142,6 +234,16 @@ def run_export(
         children["summaries"] = fetch_children(conn, "summaries", ids, "level, seq")
     if not no_media:
         children["media"] = fetch_children(conn, "media", ids, "t_ms NULLS LAST")
-    dump = build_dump(items, children)
-    log.info("export: %d items", len(items))
+    if fmt != "json":
+        full = build_dump(items, children)
+        dump = {
+            "exported_at": full["exported_at"],
+            "format": fmt,
+            "items": build_consumer_dump(full["items"], fmt),
+        }
+    else:
+        dump = build_dump(items, children)
+    if watermark:
+        write_watermark(watermark, dump["exported_at"])
+    log.info("export: %d items (fmt=%s, since=%s)", len(items), fmt, since)
     return json.dumps(dump, ensure_ascii=False, indent=2, default=str)
