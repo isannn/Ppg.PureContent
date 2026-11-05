@@ -49,6 +49,7 @@ python -m purecontent media register|pull [--source ID] [--limit N]
                                           # tg-медиа rows + pull из SUBSCOPE_MEDIA_DIR (FR-018)
 python -m purecontent search "<query>" [--kind K] [--source ID] [--limit N]
                                           # FTS по chunks (tsvector, web /search) (FR-019)
+# REST API (FR-020): web-сервер /api/v1/{status,sources,items,items/{id},search,summaries}
                                           # LLM map-reduce выжимки → summaries (FR-005)
 python -m purecontent roots add|remove|list           # реестр библиотеки книг (FR-006)
 python -m purecontent scan [root_id]                  # обход корней → book items

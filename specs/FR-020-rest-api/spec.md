@@ -39,12 +39,11 @@ PostgreSQL (read-only роль) или через `export`. REST API повер�
 
 ## Критерии приёмки
 
-- [ ] AC-1: `/api/v1/items?kind=post&limit=2` → JSON-массив
-  items; `/api/v1/items/{id}` — детали с chunks/summaries/media.
-- [ ] AC-2: `/api/v1/search?q=...` → хиты как в CLI;
-  `/api/v1/status`, `/api/v1/sources`, `/api/v1/summaries` →
-  корректные JSON.
-- [ ] AC-3: `/docs` отдаёт OpenAPI; `pytest` зелёный.
+- [x] AC-1: `/api/v1/items?kind=post&limit=2` → `{total,items}`;
+  `/items/{id}` — chunks/summaries/media; 404 на чужом id.
+- [x] AC-2: `/search?q=закон` → hits; `/status` — матрица+runs;
+  `/sources` — items_count; `/summaries` — фильтры.
+- [x] AC-3: `/openapi.json` 200, `/docs` свежая; `pytest` — 181.
 
 ## Out of scope
 

@@ -254,4 +254,7 @@ def create_app(config: Config) -> FastAPI:
             ),
         )
 
+    from .api import api_router
+
+    app.include_router(api_router(config))
     return app

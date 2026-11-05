@@ -6,5 +6,5 @@ Jira-ключи: FR-020 = PC-23.
 
 | # | Ветка | Задача | Статус |
 |---|-------|--------|--------|
-| task-45 | `tasks/task-45-api` | `web/api.py` (6 endpoints); `db.py` helpers; `app.py` include_router; `tests/test_api.py` | TODO (PC-43) |
-| task-46 | `tasks/task-46-api-ac` | живой AC через TestClient + curl | TODO (PC-44) |
+| task-45 | `tasks/task-45-api` | `web/api.py` (6 endpoints); `db.py` helpers; `app.py` include_router; `tests/test_api.py` | DONE (PC-43) |
+| task-46 | `tasks/task-46-api-ac` | живой AC через TestClient + curl | DONE (PC-44) |
