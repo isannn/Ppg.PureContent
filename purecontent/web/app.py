@@ -322,6 +322,30 @@ def create_app(config: Config) -> FastAPI:
             ),
         )
 
+    @app.get("/progress", response_class=HTMLResponse)
+    def progress() -> str:
+        with _conn(config) as conn:
+            cov = ops.coverage_report(conn)
+            eta = ops.eta_report(conn)
+        body = "<h3>coverage</h3>" + table(
+            ["kind", "total", "chunks", "summary", "media", "%summ"],
+            [
+                [
+                    esc(r["kind"]), r["total"], r["with_chunks"],
+                    r["with_summary"], r["with_media"],
+                    f"{100 * r['with_summary'] // max(r['total'], 1)}%",
+                ]
+                for r in cov
+            ],
+        )
+        body += (
+            f"<h3>eta</h3><p>{eta['items_per_hour']} items/h; "
+            f"pending {sum(eta['pending'].values())}"
+            + (f" → ~{eta['eta_hours']['all']}h" if eta["eta_hours"] else "")
+            + "</p>"
+        )
+        return page("progress", body)
+
     from .api import api_router
 
     app.include_router(api_router(config))

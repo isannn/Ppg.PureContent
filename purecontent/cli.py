@@ -28,10 +28,12 @@ def build_parser() -> argparse.ArgumentParser:
         "init-db",
         help="apply db/schema.sql to the catalog database (idempotent)",
     )
-    sub.add_parser(
+    p_st = sub.add_parser(
         "status",
         help="check the database connection and print table row counts",
     )
+    p_st.add_argument("--progress", action="store_true",
+                      help="coverage + ETA report (FR-024)")
     sources = sub.add_parser(
         "sources", help="manage content sources (YouTube ingest, FR-002)"
     )
@@ -269,7 +271,10 @@ def main(argv: list[str] | None = None) -> int:
 
             conn = db.get_conn(config.pg_conn)
             try:
-                print(ops.build_status_report(conn))
+                if args.progress:
+                    print(ops.build_progress_report(conn))
+                else:
+                    print(ops.build_status_report(conn))
             finally:
                 conn.close()
         elif args.command == "sources":

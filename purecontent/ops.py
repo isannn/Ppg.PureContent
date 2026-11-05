@@ -88,3 +88,78 @@ def run_retry(
         conn, kind=kind, source_id=source_id, item_id=item_id,
         stage=stage, dry=dry,
     )
+
+
+# --- progress dashboard (FR-024) ----------------------------------------------
+
+
+def coverage_report(conn) -> list[dict[str, Any]]:
+    """Per-kind coverage: total items, with chunks/summaries/media."""
+    sql = """
+        SELECT i.kind,
+               COUNT(*) AS total,
+               COUNT(*) FILTER (WHERE EXISTS (
+                   SELECT 1 FROM chunks c WHERE c.item_id = i.id)) AS with_chunks,
+               COUNT(*) FILTER (WHERE EXISTS (
+                   SELECT 1 FROM summaries s WHERE s.item_id = i.id
+                     AND s.level = 'item')) AS with_summary,
+               COUNT(*) FILTER (WHERE EXISTS (
+                   SELECT 1 FROM media m WHERE m.item_id = i.id)) AS with_media
+        FROM items i GROUP BY i.kind ORDER BY i.kind
+    """
+    return [
+        {"kind": r[0], "total": r[1], "with_chunks": r[2],
+         "with_summary": r[3], "with_media": r[4]}
+        for r in conn.execute(sql).fetchall()
+    ]
+
+
+def eta_report(conn) -> dict[str, Any]:
+    """Items/hour from last 5 completed extract/summarize runs → ETA."""
+    rows = conn.execute(
+        """
+        SELECT kind, stats,
+               EXTRACT(EPOCH FROM (finished_at - started_at)) / 3600.0 AS hours
+        FROM runs
+        WHERE kind IN ('extract', 'summarize') AND status = 'ok'
+        ORDER BY finished_at DESC LIMIT 5
+        """
+    ).fetchall()
+    out = {"items_per_hour": 0.0, "pending": {}, "eta_hours": {}}
+    total_items = total_hours = 0.0
+    for kind, stats, hours in rows or []:
+        done = (stats or {}).get("items_done", 0)
+        if hours and hours > 0:
+            total_items += done
+            total_hours += float(hours)
+    if total_hours > 0:
+        out["items_per_hour"] = round(total_items / total_hours, 2)
+    pend = conn.execute(
+        "SELECT kind, COUNT(*) FROM items WHERE status != 'summarized' "
+        "GROUP BY kind"
+    ).fetchall()
+    out["pending"] = {k: c for k, c in pend}
+    if out["items_per_hour"] > 0:
+        total_pending = sum(out["pending"].values())
+        out["eta_hours"]["all"] = round(
+            total_pending / out["items_per_hour"], 2
+        )
+    return out
+
+
+def build_progress_report(conn) -> str:
+    """Human-readable coverage+ETA block for `status --progress`."""
+    lines = ["== coverage =="]
+    lines.append(f"{'kind':<8} {'total':>7} {'chunks':>7} {'summary':>8} {'media':>7}")
+    for r in coverage_report(conn):
+        pct = (100 * r["with_summary"] / r["total"]) if r["total"] else 0
+        lines.append(
+            f"{r['kind']:<8} {r['total']:>7} {r['with_chunks']:>7} "
+            f"{r['with_summary']:>8} {r['with_media']:>7}  ({pct:.0f}% summ)"
+        )
+    eta = eta_report(conn)
+    lines.append(f"== eta == {eta['items_per_hour']} items/h")
+    if eta["eta_hours"]:
+        lines.append(f"pending total {sum(eta['pending'].values())} "
+                     f"→ ~{eta['eta_hours']['all']}h")
+    return "\n".join(lines)

@@ -21,9 +21,9 @@ Status-страница показывает статусы, но не «кар�
 
 ## Критерии приёмки
 
-- [ ] AC-1: `status --progress` — coverage+ETA по kinds.
-- [ ] AC-2: `/progress` в web — то же таблицей.
-- [ ] AC-3: `pytest` зелёный.
+- [x] AC-1: `status --progress` — coverage+ETA по kinds.
+- [x] AC-2: `/progress` в web — то же таблицей.
+- [x] AC-3: `pytest` зелёный.
 
 ## Out of scope
 
