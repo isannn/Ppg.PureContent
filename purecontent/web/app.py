@@ -8,8 +8,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from fastapi import FastAPI, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi import FastAPI, Form, Query, Request
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+)
 
 from .. import db, ops
 from ..config import Config
@@ -48,7 +53,13 @@ def create_app(config: Config) -> FastAPI:
             [f"<b>{esc(k)}</b>"] + [str(counts.get((k, s), 0)) for s in statuses]
             for k in kinds
         ]
-        body = "<h3>items</h3>" + table(["kind"] + statuses, rows)
+        body = (
+            '<form method="post" action="/run">'
+            'stages: <input name="stages" size="40" '
+            'placeholder="sync,scan,subscope,transcripts,frames,chapters,summarize (empty=all)">'
+            '<button type="submit">run pipeline</button></form>'
+        )
+        body += "<h3>items</h3>" + table(["kind"] + statuses, rows)
         body += "<h3>chunks</h3>" + table(["kind", "count"], chunks)
         body += "<h3>recent runs</h3>" + table(
             ["id", "kind", "status", "started", "stats", "error"],
@@ -85,12 +96,21 @@ def create_app(config: Config) -> FastAPI:
                    FROM sources s LEFT JOIN items i ON i.source_id = s.id
                    GROUP BY s.id ORDER BY s.id"""
             ).fetchall()
-        return page("sources", table(
-            ["id", "kind", "ref", "title", "enabled", "items", "last_seen"],
+        add_form = (
+            '<form method="post" action="/sources">'
+            '<input name="kind" size="12" placeholder="yt_video">'
+            '<input name="ref" size="30" placeholder="url/path/@chan">'
+            '<input name="title" size="20" placeholder="title">'
+            '<button type="submit">+add</button></form>'
+        )
+        return page("sources", add_form + table(
+            ["id", "kind", "ref", "title", "enabled", "items", "last_seen", "actions"],
             [
                 [
                     r[0], esc(r[1]), esc(r[2]), esc(r[3]), r[4], r[5],
                     esc(r[6].strftime("%m-%d %H:%M") if r[6] else ""),
+                    f'<form method="post" action="/sources/{r[0]}/retry" style="display:inline"><button>retry</button></form>'
+                    f'<form method="post" action="/sources/{r[0]}/toggle" style="display:inline"><button>{"off" if r[4] else "on"}</button></form>',
                 ]
                 for r in rows
             ],
@@ -195,6 +215,54 @@ def create_app(config: Config) -> FastAPI:
         with _conn(config) as conn:
             ops.run_retry(conn, item_id=item_id)
         return RedirectResponse(f"/items/{item_id}", status_code=303)
+
+    # --- actions (FR-023) -------------------------------------------------------
+
+    @app.post("/run")
+    def run_pipeline(stages: str = Form("")):
+        from pathlib import Path as P
+
+        lock = P(config.media_dir) / ".run.lock"
+        if lock.exists():
+            return JSONResponse(
+                {"error": "pipeline already running"}, status_code=409
+            )
+        import subprocess
+        import sys
+
+        args = [sys.executable, "-m", "purecontent", "run"]
+        if stages.strip():
+            args += ["--only", stages.strip()]
+        logf = open(
+            P("logs") / "web-run.log", "a", encoding="utf-8"
+        ) if P("logs").is_dir() else subprocess.DEVNULL
+        subprocess.Popen(args, stdout=logf, stderr=subprocess.STDOUT,
+                         cwd=str(P.cwd()))
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/sources")
+    def add_source(
+        kind: str = Form(...), ref: str = Form(...), title: str = Form("")
+    ) -> RedirectResponse:
+        with _conn(config) as conn:
+            db.upsert_source(conn, kind, ref, title or None, {})
+        return RedirectResponse("/sources", status_code=303)
+
+    @app.post("/sources/{source_id}/retry")
+    def retry_source(source_id: int) -> RedirectResponse:
+        with _conn(config) as conn:
+            ops.run_retry(conn, source_id=source_id)
+        return RedirectResponse("/sources", status_code=303)
+
+    @app.post("/sources/{source_id}/toggle")
+    def toggle_source(source_id: int) -> RedirectResponse:
+        with _conn(config) as conn:
+            row = conn.execute(
+                "SELECT enabled FROM sources WHERE id = %s", (source_id,)
+            ).fetchone()
+            if row:
+                db.set_source_enabled(conn, source_id, not row[0])
+        return RedirectResponse("/sources", status_code=303)
 
     @app.get("/runs", response_class=HTMLResponse)
     def runs(limit: int = Query(50)) -> str:

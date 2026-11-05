@@ -6,4 +6,4 @@ Jira-ключи: FR-023 = PC-26.
 
 | # | Ветка | Задача | Статус |
 |---|-------|--------|--------|
-| task-50 | `tasks/task-50-web-actions` | POST /run, /sources, /sources/{id}/retry+toggle; формы на dashboard/sources; `tests/test_web_actions.py` | TODO (PC-48) |
+| task-50 | `tasks/task-50-web-actions` | POST /run, /sources, /sources/{id}/retry+toggle; формы на dashboard/sources; `tests/test_web_actions.py` | DONE (PC-48) |
