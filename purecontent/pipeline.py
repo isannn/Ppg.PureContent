@@ -108,6 +108,16 @@ def _stage_summarize(conn, config, limit):
     return summarize.run_summarize(conn, config, limit=limit)
 
 
+def _stage_drain(conn, config, limit):
+    """Remove processed items from drain-enabled WL sources (FR-028)."""
+    from . import db
+    from .ingest import drain
+
+    if not db.items_for_drain(conn, limit=1):
+        return "skipped:no drain-eligible items"
+    return drain.run_drain(conn, config, limit=limit)
+
+
 STAGES: "OrderedDict[str, StageFn]" = OrderedDict(
     [
         ("sync", _stage_sync),
@@ -117,6 +127,7 @@ STAGES: "OrderedDict[str, StageFn]" = OrderedDict(
         ("frames", _stage_frames),
         ("chapters", _stage_chapters),
         ("summarize", _stage_summarize),
+        ("drain", _stage_drain),
     ]
 )
 

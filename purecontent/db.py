@@ -161,6 +161,24 @@ def run_finish(
     conn.commit()
 
 
+def get_source(conn: psycopg.Connection, source_id: int) -> dict[str, Any] | None:
+    """One source row (id, kind, ref, meta, enabled) or None."""
+    row = conn.execute(
+        "SELECT id, kind, ref, title, enabled, meta FROM sources WHERE id = %s",
+        (source_id,),
+    ).fetchone()
+    if not row:
+        return None
+    return {
+        "id": row[0],
+        "kind": row[1],
+        "ref": row[2],
+        "title": row[3],
+        "enabled": row[4],
+        "meta": row[5] or {},
+    }
+
+
 def list_sources(conn: psycopg.Connection) -> list[dict[str, Any]]:
     """All sources with item counts for `sources list`."""
     return [
@@ -384,6 +402,64 @@ def set_source_frames(conn: psycopg.Connection, source_id: int, enabled: bool) -
     )
     conn.commit()
     return cur.rowcount > 0
+
+
+def set_source_drain(conn: psycopg.Connection, source_id: int, enabled: bool) -> bool:
+    """Set the per-source Watch-Later drain flag (FR-028)."""
+    cur = conn.execute(
+        """
+        UPDATE sources SET meta = meta || %s::jsonb WHERE id = %s
+        """,
+        (Jsonb({"drain": enabled}), source_id),
+    )
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def items_for_drain(
+    conn: psycopg.Connection,
+    item_id: int | None = None,
+    source_id: int | None = None,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Processed items eligible for Watch Later removal (FR-028).
+
+    Items of drain-enabled WL sources, fully processed ('summarized'),
+    not yet removed; when the source opted into keyframes the item's
+    frames must be done too.
+    """
+    sql = """
+        SELECT i.id, i.ext_id, i.title, i.status, i.meta, s.id AS source_id
+        FROM items i JOIN sources s ON s.id = i.source_id
+        WHERE s.kind = 'yt_playlist'
+          AND s.meta->>'drain' = 'true'
+          AND i.status = 'summarized'
+          AND i.meta->'playlist'->>'removed_at' IS NULL
+          AND (s.meta->>'frames' IS DISTINCT FROM 'true'
+               OR i.meta->'frames' IS NOT NULL)
+    """
+    params: list[Any] = []
+    if item_id is not None:
+        sql += " AND i.id = %s"
+        params.append(item_id)
+    if source_id is not None:
+        sql += " AND i.source_id = %s"
+        params.append(source_id)
+    sql += " ORDER BY i.id"
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
+    return [
+        {
+            "id": r[0],
+            "ext_id": r[1],
+            "title": r[2],
+            "status": r[3],
+            "meta": r[4],
+            "source_id": r[5],
+        }
+        for r in conn.execute(sql, params).fetchall()
+    ]
 
 
 def replace_media_frames(

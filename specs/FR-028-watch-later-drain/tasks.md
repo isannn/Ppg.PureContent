@@ -1,6 +1,7 @@
 # FR-028: Tasks — Watch Later drain
 
-Статус: Draft
+Статус: Done (ветки task-55/56/57 — метки на коммитах фичи,
+рабочая практика проекта без MR)
 
 - task-55 **cookies-config**: `config.py` (+2 поля, env),
   `.env.example`, новый `purecontent/ytcookies.py` (cookie_opts,
