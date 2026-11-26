@@ -91,17 +91,18 @@ Drain — флаг на источнике (`sources.meta.drain`), валиде�
 ## Критерии приёмки
 
 - [ ] AC-1: `sources add …list=WL` с cookies → source+items; без cookies
-  → чистая ошибка, run='error'.
+  → чистая ошибка, run='error'. *(live — нужны реальные cookies)*
 - [ ] AC-2: `sources set <wl-id> --drain on` ставит флаг; на не-WL или
-  не-плейлист источнике — отказ.
+  не-плейлист источнике — отказ. *(live — нужен WL-источник в БД;
+  валидация покрыта unit-тестами)*
 - [ ] AC-3: `drain --dry` печатает eligible-выборку: только summarized
-  items WL-источника без removed_at (+ frames-условие).
-- [ ] AC-4: Мокнутый urlopen (200) → `meta.playlist.removed`, в `runs`
+  items WL-источника без removed_at (+ frames-условие). *(live — на БД)*
+- [x] AC-4: Мокнутый urlopen (200) → `meta.playlist.removed`, в `runs`
   корректные stats; повторный прогон — item не в выборке.
-- [ ] AC-5: Мокнутый urlopen (ошибка) → `meta.playlist.error`, item
+- [x] AC-5: Мокнутый urlopen (ошибка) → `meta.playlist.error`, item
   остаётся eligible; 400 «не в плейлисте» → removed+already_absent.
-- [ ] AC-6: `run` включает стейдж `drain`; без drain-источников — skipped.
-- [ ] AC-7: `pytest` зелёный без сети.
+- [x] AC-6: `run` включает стейдж `drain`; без drain-источников — skipped.
+- [x] AC-7: `pytest` зелёный без сети (223 теста, 2026-11-26).
 
 ## Out of scope
 
