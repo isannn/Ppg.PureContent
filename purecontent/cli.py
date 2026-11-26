@@ -353,9 +353,12 @@ def _cmd_sources(args: argparse.Namespace, config: Config) -> int:
 def _resolve_and_store(conn, url: str, config: Config, run_id: int) -> int:
     """Resolve url, upsert the source, insert new items, finish the run."""
     from .ingest import youtube  # lazy: yt-dlp needed only for ingest
+    from .ytcookies import cookie_opts
 
     try:
-        src = youtube.resolve_source(url, config.pc_proxy)
+        src = youtube.resolve_source(
+            url, config.pc_proxy, cookies=cookie_opts(config)
+        )
         source_id = db.upsert_source(conn, src.kind, src.ref, src.title, src.meta)
         new_items = youtube.filter_new(src.items, db.existing_ext_ids(conn, source_id))
         inserted = db.insert_items(conn, source_id, (asdict(i) for i in new_items))

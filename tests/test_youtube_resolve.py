@@ -222,6 +222,22 @@ def test_proxy_passed_to_ydl(
     assert captured["skip_download"] is True
 
 
+def test_cookies_passed_to_ydl(
+    fake_ydl: type[FakeYoutubeDL], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict = {}
+
+    class Spy(FakeYoutubeDL):
+        def __init__(self, opts: dict) -> None:
+            super().__init__(opts)
+            captured.update(opts)
+
+    monkeypatch.setattr(youtube.yt_dlp, "YoutubeDL", Spy)
+    cookies = {"cookiefile": "D:/secrets/yt.txt"}
+    resolve_source("https://www.youtube.com/watch?v=x", cookies=cookies)
+    assert captured["cookiefile"] == "D:/secrets/yt.txt"
+
+
 # --- sources CLI (parser level, no network/DB) ---------------------------------
 
 from purecontent.cli import build_parser  # noqa: E402

@@ -71,6 +71,9 @@ def download_audio(url: str, item_id: int, config: Config, media_dir: Path) -> P
     }
     if config.pc_proxy:
         opts["proxy"] = config.pc_proxy
+    from ..ytcookies import cookie_opts
+
+    opts.update(cookie_opts(config))
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             call_with_retry(lambda: ydl.download([url]), config, "audio download")
