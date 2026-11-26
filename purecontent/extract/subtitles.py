@@ -181,7 +181,11 @@ def dedup_auto(cues: list[Cue]) -> list[Cue]:
     return out
 
 
-def _ydl_opts(proxy: str | None, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+def _ydl_opts(
+    proxy: str | None,
+    extra: dict[str, Any] | None = None,
+    cookies: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     opts: dict[str, Any] = {
         "skip_download": True,
         "quiet": True,
@@ -191,15 +195,19 @@ def _ydl_opts(proxy: str | None, extra: dict[str, Any] | None = None) -> dict[st
     }
     if proxy:
         opts["proxy"] = proxy
+    if cookies:
+        opts.update(cookies)
     if extra:
         opts.update(extra)
     return opts
 
 
-def get_video_info(video_url: str, proxy: str | None) -> dict[str, Any]:
+def get_video_info(
+    video_url: str, proxy: str | None, cookies: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Extract full (non-flat) metadata for one video. Raises SubtitleError."""
     try:
-        with yt_dlp.YoutubeDL(_ydl_opts(proxy)) as ydl:
+        with yt_dlp.YoutubeDL(_ydl_opts(proxy, cookies=cookies)) as ydl:
             info = ydl.extract_info(video_url, download=False)
     except yt_dlp.utils.DownloadError as exc:
         msg = str(exc).splitlines()[-1] if str(exc) else "yt-dlp error"
@@ -213,8 +221,9 @@ def get_video_info(video_url: str, proxy: str | None) -> dict[str, Any]:
 
 def fetch_track_text(track: Track, proxy: str | None, config) -> str:
     """Download a subtitle track body through yt-dlp's proxy-aware opener."""
+    cookies = _cookie_opts(config)
     try:
-        with yt_dlp.YoutubeDL(_ydl_opts(proxy)) as ydl:
+        with yt_dlp.YoutubeDL(_ydl_opts(proxy, cookies=cookies)) as ydl:
             if config is not None:
                 from .throttle import call_with_retry
 
@@ -229,12 +238,21 @@ def fetch_track_text(track: Track, proxy: str | None, config) -> str:
         raise SubtitleError(f"subtitle download failed: {exc}") from exc
 
 
+def _cookie_opts(config) -> dict[str, Any] | None:
+    """yt-dlp cookie opts from config when present (FR-028); None otherwise."""
+    if config is None:
+        return None
+    from ..ytcookies import cookie_opts
+
+    return cookie_opts(config) or None
+
+
 def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue], Track] | None:
     """Full subtitle path: metadata -> track pick -> fetch -> parse/dedup.
 
     Returns (cues, track) or None when no suitable track exists (FT-5).
     """
-    info = get_video_info(video_url, proxy)
+    info = get_video_info(video_url, proxy, cookies=_cookie_opts(config))
     track = pick_track(info)
     if track is None:
         log.info("no ru/en subtitle tracks for %s", video_url)

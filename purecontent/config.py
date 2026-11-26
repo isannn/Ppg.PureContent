@@ -28,6 +28,8 @@ class Config:
     yt_backoff_sec: float             # base backoff seconds (FR-015)
     yt_retry_after_hours: float       # auto-retry failed after N hours (FR-015)
     subscope_media_dir: str | None    # SubScope media store root (FR-018)
+    yt_cookies_file: str | None = None       # Netscape cookies.txt, private YT (FR-028)
+    yt_cookies_from_browser: str | None = None  # yt-dlp spec "browser[:profile]"
 
 
 def load_config() -> Config:
@@ -56,4 +58,8 @@ def load_config() -> Config:
         yt_backoff_sec=float(os.environ.get("PC_YT_BACKOFF_SEC", "30")),
         yt_retry_after_hours=float(os.environ.get("PC_YT_RETRY_AFTER_SEC", "3600")) / 3600,
         subscope_media_dir=os.environ.get("SUBSCOPE_MEDIA_DIR") or None,
+        yt_cookies_file=os.environ.get("PC_YT_COOKIES_FILE") or None,
+        yt_cookies_from_browser=(
+            os.environ.get("PC_YT_COOKIES_FROM_BROWSER") or None
+        ),
     )

@@ -122,14 +122,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="re-ocr all frames incl. done/error",
     )
     p_set = sources_sub.add_parser(
-        "set", help="set per-source flags (keyframes opt-in, FR-004)"
+        "set", help="set per-source flags (keyframes FR-004, drain FR-028)"
     )
     p_set.add_argument("source_id", type=int)
     p_set.add_argument(
         "--frames",
         choices=("on", "off"),
-        required=True,
         help="opt the source in/out of keyframe extraction",
+    )
+    p_set.add_argument(
+        "--drain",
+        choices=("on", "off"),
+        help="opt a Watch-Later source in/out of post-processing removal",
     )
     p_sum = sub.add_parser(
         "summarize", help="LLM map-reduce summaries of items (FR-005)"
@@ -266,6 +270,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_lg.add_argument("--source", type=int, dest="source_id")
     p_lg.add_argument("--limit", type=int)
     p_lg.add_argument("--force", action="store_true")
+    p_dr = sub.add_parser(
+        "drain", help="remove processed items from Watch Later (FR-028)"
+    )
+    p_dr.add_argument("--item", type=int, dest="item_id", help="single item id")
+    p_dr.add_argument(
+        "--source", type=int, dest="source_id", help="items of one source"
+    )
+    p_dr.add_argument("--limit", type=int, help="max items to remove")
+    p_dr.add_argument(
+        "--dry", action="store_true", help="print eligible items, no removals"
+    )
     return parser
 
 
@@ -324,6 +339,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_dedup(args, config)
         elif args.command == "lang":
             return _cmd_lang(args, config)
+        elif args.command == "drain":
+            return _cmd_drain(args, config)
     except RuntimeError as exc:
         log.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
@@ -342,7 +359,7 @@ def _cmd_sources(args: argparse.Namespace, config: Config) -> int:
         elif args.sources_cmd == "add":
             _sources_add(conn, args.url, config)
         elif args.sources_cmd == "set":
-            _sources_set(conn, args.source_id, args.frames)
+            _sources_set(conn, args.source_id, args.frames, args.drain)
         else:  # sync
             return _sources_sync(conn, args.source_id, config)
     finally:
@@ -353,9 +370,12 @@ def _cmd_sources(args: argparse.Namespace, config: Config) -> int:
 def _resolve_and_store(conn, url: str, config: Config, run_id: int) -> int:
     """Resolve url, upsert the source, insert new items, finish the run."""
     from .ingest import youtube  # lazy: yt-dlp needed only for ingest
+    from .ytcookies import cookie_opts
 
     try:
-        src = youtube.resolve_source(url, config.pc_proxy)
+        src = youtube.resolve_source(
+            url, config.pc_proxy, cookies=cookie_opts(config)
+        )
         source_id = db.upsert_source(conn, src.kind, src.ref, src.title, src.meta)
         new_items = youtube.filter_new(src.items, db.existing_ext_ids(conn, source_id))
         inserted = db.insert_items(conn, source_id, (asdict(i) for i in new_items))
@@ -420,11 +440,65 @@ def _sources_list(conn) -> None:
         )
 
 
-def _sources_set(conn, source_id: int, frames: str) -> None:
-    enabled = frames == "on"
-    if not db.set_source_frames(conn, source_id, enabled):
+def _sources_set(
+    conn, source_id: int, frames: str | None, drain: str | None
+) -> None:
+    if frames is None and drain is None:
+        raise RuntimeError("nothing to set — pass --frames and/or --drain")
+    src = db.get_source(conn, source_id)
+    if src is None:
         raise RuntimeError(f"source {source_id} not found")
-    print(f"source {source_id}\tframes={'on' if enabled else 'off'}")
+    if frames is not None:
+        enabled = frames == "on"
+        db.set_source_frames(conn, source_id, enabled)
+        print(f"source {source_id}\tframes={'on' if enabled else 'off'}")
+    if drain is not None:
+        enabled = drain == "on"
+        if enabled and not _is_watch_later_source(src):
+            raise RuntimeError(
+                f"source {source_id}: drain is supported only for a "
+                "Watch-Later playlist (kind=yt_playlist, ref=…list=WL)"
+            )
+        db.set_source_drain(conn, source_id, enabled)
+        print(f"source {source_id}\tdrain={'on' if enabled else 'off'}")
+
+
+def _is_watch_later_source(src: dict) -> bool:
+    return src["kind"] == "yt_playlist" and str(src["ref"]).endswith("list=WL")
+
+
+# --- drain command (FR-028) ------------------------------------------------------
+
+
+def _cmd_drain(args: argparse.Namespace, config: Config) -> int:
+    from .ingest import drain
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        run_id = db.run_start(conn, "drain")
+        try:
+            stats = drain.run_drain(
+                conn,
+                config,
+                item_id=args.item_id,
+                source_id=args.source_id,
+                limit=args.limit,
+                dry=args.dry,
+            )
+        except Exception as exc:
+            db.run_finish(conn, run_id, "error", error=str(exc))
+            raise
+        failed = stats.get("failed", 0)
+        status = (
+            "error"
+            if failed > 0 and stats["removed"] + stats["already_absent"] == 0
+            else "ok"
+        )
+        db.run_finish(conn, run_id, status, stats)
+        log.info("drain done: %s", stats)
+        return 0 if status == "ok" else 1
+    finally:
+        conn.close()
 
 
 # --- extract commands (FR-003) -------------------------------------------------

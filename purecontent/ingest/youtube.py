@@ -105,12 +105,16 @@ def map_entry(entry: dict[str, Any], playlist_id: str | None = None) -> Resolved
     )
 
 
-def resolve_source(url: str, proxy: str | None = None) -> ResolvedSource:
+def resolve_source(
+    url: str,
+    proxy: str | None = None,
+    cookies: dict[str, Any] | None = None,
+) -> ResolvedSource:
     """Resolve a YouTube URL into a canonical source + items. Raises ResolveError."""
     kind = classify_url(url)
     extract_url = _channel_videos_url(url) if kind == "yt_channel" else url
     log.info("resolving %s as %s via %s", url, kind, extract_url)
-    info = _extract(extract_url, proxy)
+    info = _extract(extract_url, proxy, cookies)
     entries = _video_entries(info, kind)
     playlist_id = str(info.get("id")) if kind == "yt_playlist" else None
 
@@ -142,7 +146,9 @@ def resolve_source(url: str, proxy: str | None = None) -> ResolvedSource:
     )
 
 
-def _extract(url: str, proxy: str | None) -> dict[str, Any]:
+def _extract(
+    url: str, proxy: str | None, cookies: dict[str, Any] | None = None
+) -> dict[str, Any]:
     opts: dict[str, Any] = {
         "extract_flat": "in_playlist",
         "skip_download": True,
@@ -153,6 +159,8 @@ def _extract(url: str, proxy: str | None) -> dict[str, Any]:
     }
     if proxy:
         opts["proxy"] = proxy
+    if cookies:
+        opts.update(cookies)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
