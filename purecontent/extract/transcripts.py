@@ -150,24 +150,107 @@ def parse_transcriber_txt(text: str) -> list[Cue]:
     return cues
 
 
+_PROBE_LANG_RE = re.compile(
+    r"language:\s*(?P<lang>[a-z]{2,3})\s*\((?:(?P<prob>\d+)%|n/a)\)",
+    re.IGNORECASE,
+)
+
+
+def parse_probe_language(txt: str) -> tuple[str | None, float | None]:
+    """Parse 'language: en (97%)' from a TranscribiroNova .txt header (FR-029).
+
+    Returns (lang_code, prob) — prob is None when the header says 'n/a'
+    (gigaam models don't detect language) or 'language:' is absent.
+    """
+    m = _PROBE_LANG_RE.search(txt[:2000])
+    if not m:
+        return None, None
+    prob = int(m.group("prob")) / 100 if m.group("prob") else None
+    return m.group("lang").lower(), prob
+
+
+def select_transcriber_cmd(
+    lang: str | None, prob: float | None, config: Config
+) -> str:
+    """Pick the transcriber cmd for the probed language (FR-029).
+
+    Low-confidence probes (prob below threshold or unknown) fall through
+    to the '*' entry; missing entries fall back to PC_TRANSCRIBER_CMD.
+    """
+    confident = lang if prob is not None and prob >= config.transcribe_probe_min_prob else None
+    cmd = (
+        config.transcriber_cmds.get(confident or "")
+        or config.transcriber_cmds.get("*")
+        or config.transcriber_cmd
+    )
+    if not cmd:
+        raise ExtractError("no subtitles and transcriber not configured")
+    return cmd
+
+
+def _cut_sample(audio: Path, seconds: int, ffmpeg_bin: str, out_dir: Path) -> Path:
+    """Cut a mono 16kHz wav sample from the start of an audio file (FR-029)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    sample = out_dir / "sample.wav"
+    proc = subprocess.run(
+        [
+            ffmpeg_bin, "-y", "-i", str(audio),
+            "-t", str(seconds), "-vn", "-ac", "1", "-ar", "16000",
+            "-c:a", "pcm_s16le", str(sample),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if proc.returncode != 0 or not sample.exists():
+        tail = (proc.stderr or "").strip().splitlines()
+        raise ExtractError(
+            f"ffmpeg sample cut failed: {tail[-1] if tail else 'no output'}"
+        )
+    return sample
+
+
 def _transcriber_path(
     item: dict[str, Any], config: Config
-) -> tuple[list[Cue], str]:
-    """Whisper fallback: download audio, transcribe, parse (FT-5)."""
-    if not config.transcriber_cmd:
+) -> tuple[list[Cue], str, str | None, float | None]:
+    """Whisper fallback: download audio, optional lang probe, transcribe (FT-5, FR-029)."""
+    if not config.transcribe_probe_cmd and not config.transcriber_cmd:
         raise ExtractError("no subtitles and transcriber not configured")
     url = video_url(item)
     audio = download_audio(url, item["id"], config, config.media_dir)
+    out_dir = audio.parent / "transcriber_out"
+    lang = prob = None
+    if config.transcribe_probe_cmd:
+        try:
+            sample = _cut_sample(
+                audio, config.transcribe_probe_seconds, config.ffmpeg_bin, out_dir
+            )
+            probe_txt = run_transcriber(
+                config.transcribe_probe_cmd,
+                sample,
+                out_dir / "probe",
+                config.transcriber_timeout_sec,
+            )
+            lang, prob = parse_probe_language(
+                probe_txt.read_text(encoding="utf-8")
+            )
+            log.info("item %s probe: lang=%s prob=%s", item["id"], lang, prob)
+        except Exception as exc:
+            log.warning(
+                "item %s: lang probe failed (%s), using default cmd", item["id"], exc
+            )
+        cmd = select_transcriber_cmd(lang, prob, config)
+    elif config.transcriber_cmd:
+        cmd = config.transcriber_cmd
+    else:
+        raise ExtractError("no subtitles and transcriber not configured")
     txt_path = run_transcriber(
-        config.transcriber_cmd,
-        audio,
-        audio.parent / "transcriber_out",
-        config.transcriber_timeout_sec,
+        cmd, audio, out_dir, config.transcriber_timeout_sec
     )
     cues = parse_transcriber_txt(txt_path.read_text(encoding="utf-8"))
     if not cues:
         raise ExtractError("transcriber output parsed to zero cues")
-    return cues, "whisper"
+    return cues, "whisper", lang, prob
 
 
 def extract_item(conn, item: dict[str, Any], config: Config) -> ItemResult:
@@ -182,8 +265,11 @@ def extract_item(conn, item: dict[str, Any], config: Config) -> ItemResult:
     try:
         subs = fetch_subs(url, config.pc_proxy, config)
         no_subs = subs is None
+        probed_lang = probed_prob = None
         if no_subs:
-            cues, origin = _transcriber_path(item, config)
+            cues, origin, probed_lang, probed_prob = _transcriber_path(
+                item, config
+            )
             track: Track | None = None
         else:
             cues, track = subs
@@ -192,14 +278,15 @@ def extract_item(conn, item: dict[str, Any], config: Config) -> ItemResult:
         meta_patch = {
             "transcript": {
                 "origin": origin,
-                "lang": track.lang if track else None,
+                "lang": track.lang if track else probed_lang,
+                "lang_prob": probed_prob,
                 "ext": track.ext if track else None,
                 "chunks": len(chunk_rows),
             }
         }
         written = db.replace_transcript_chunks(
             conn, item_id, (asdict(c) for c in chunk_rows),
-            lang=track.lang if track else None,
+            lang=track.lang if track else probed_lang,
             meta_patch=meta_patch,
         )
         log.info("item %s: %d chunks via %s", item_id, written, origin)

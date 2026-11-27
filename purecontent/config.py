@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -30,6 +31,25 @@ class Config:
     subscope_media_dir: str | None    # SubScope media store root (FR-018)
     yt_cookies_file: str | None = None       # Netscape cookies.txt, private YT (FR-028)
     yt_cookies_from_browser: str | None = None  # yt-dlp spec "browser[:profile]"
+    transcribe_probe_cmd: str | None = None     # lang-ID probe cmd template (FR-029)
+    transcriber_cmds: dict[str, str] = field(default_factory=dict)  # lang->cmd map, "*"=default (FR-029)
+    transcribe_probe_seconds: int = 90          # audio sample length for the probe (FR-029)
+    transcribe_probe_min_prob: float = 0.6      # lang confidence threshold (FR-029)
+
+
+def _parse_cmds_json(raw: str | None) -> dict[str, str]:
+    """Parse PC_TRANSCRIBER_CMDS JSON {"lang": "cmd", "*": "cmd"} (FR-029)."""
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"PC_TRANSCRIBER_CMDS is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in data.items()
+    ):
+        raise ValueError('PC_TRANSCRIBER_CMDS must be a JSON object {"lang": "cmd"}')
+    return data
 
 
 def load_config() -> Config:
@@ -61,5 +81,13 @@ def load_config() -> Config:
         yt_cookies_file=os.environ.get("PC_YT_COOKIES_FILE") or None,
         yt_cookies_from_browser=(
             os.environ.get("PC_YT_COOKIES_FROM_BROWSER") or None
+        ),
+        transcribe_probe_cmd=os.environ.get("PC_TRANSCRIBE_PROBE_CMD") or None,
+        transcriber_cmds=_parse_cmds_json(os.environ.get("PC_TRANSCRIBER_CMDS")),
+        transcribe_probe_seconds=int(
+            os.environ.get("PC_TRANSCRIBE_PROBE_SECONDS", "90")
+        ),
+        transcribe_probe_min_prob=float(
+            os.environ.get("PC_TRANSCRIBE_PROBE_MIN_PROB", "0.6")
         ),
     )
