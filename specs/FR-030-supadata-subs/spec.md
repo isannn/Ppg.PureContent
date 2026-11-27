@@ -43,6 +43,11 @@ caption API, отдаёт сегменты `{text, offset, duration, lang}` с
 - ФТ-4: `Track.origin` расширяется значением `'supadata'` — пробрасывается
   в `items.meta.transcript.origin` без изменений схемы БД.
 - ФТ-5: `.env.example` — пример `PC_SUPADATA_KEY`.
+- ФТ-6: Short-circuit бана: timedtext 429 пишет маркер
+  `media/yt_cdn_ban.json` (`until = now + yt_retry_after_hours`). Пока
+  маркер активен — YouTube-путь пропускается целиком, сразу Supadata
+  (без ключа — быстрый фейл). Истёк → YouTube пробуется снова;
+  повторный 429 продлевает маркер.
 
 ## Нефункциональные требования
 

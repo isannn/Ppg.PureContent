@@ -130,3 +130,58 @@ def test_fetch_subs_no_key_no_fallback(monkeypatch) -> None:
     with pytest.raises(SubtitleError, match="429"):
         fetch_subs("https://youtu.be/x", None, _config())
     assert calls == []
+
+
+# --- CDN ban marker (short-circuit) ------------------------------------------
+
+
+def test_429_marks_cdn_ban(monkeypatch, tmp_path) -> None:
+    cfg = _config(media_dir=tmp_path, supadata_key="k")
+    monkeypatch.setattr(
+        subs, "get_video_info",
+        lambda *a, **k: (_ for _ in ()).throw(SubtitleError("HTTP Error 429")),
+    )
+    monkeypatch.setattr(subs, "fetch_supadata", lambda *a, **k: None)
+    with pytest.raises(SubtitleError):
+        fetch_subs("https://youtu.be/x", None, cfg)
+    assert (tmp_path / "yt_cdn_ban.json").exists()
+    assert subs._cdn_ban_active(cfg)
+
+
+def test_active_ban_skips_youtube(monkeypatch, tmp_path) -> None:
+    cfg = _config(media_dir=tmp_path, supadata_key="k")
+    subs._mark_cdn_ban(cfg)
+    calls = []
+    monkeypatch.setattr(
+        subs, "get_video_info", lambda *a, **k: calls.append(1) or {}
+    )
+    monkeypatch.setattr(
+        subs, "fetch_supadata",
+        lambda *a, **k: ([Cue(0, 500, "s")], Track("supadata", "en", "", "json")),
+    )
+    cues, track = fetch_subs("https://youtu.be/x", None, cfg)
+    assert calls == []  # youtube path never touched
+    assert track.origin == "supadata"
+
+
+def test_active_ban_no_key_fails_fast(monkeypatch, tmp_path) -> None:
+    cfg = _config(media_dir=tmp_path)
+    subs._mark_cdn_ban(cfg)
+    monkeypatch.setattr(
+        subs, "get_video_info", lambda *a, **k: pytest.fail("must not be called")
+    )
+    with pytest.raises(SubtitleError, match="CDN banned"):
+        fetch_subs("https://youtu.be/x", None, cfg)
+
+
+def test_expired_ban_allows_youtube(monkeypatch, tmp_path) -> None:
+    import json, time
+    cfg = _config(media_dir=tmp_path)
+    (tmp_path / "yt_cdn_ban.json").write_text(
+        json.dumps({"until": time.time() - 10})
+    )
+    monkeypatch.setattr(
+        subs, "get_video_info", lambda *a, **k: {"id": "x"}
+    )
+    monkeypatch.setattr(subs, "pick_track", lambda info: None)
+    assert fetch_subs("https://youtu.be/x", None, cfg) is None
