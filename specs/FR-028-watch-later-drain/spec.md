@@ -29,9 +29,12 @@ Drain — флаг на источнике (`sources.meta.drain`), валиде�
   - `PC_YT_COOKIES_FILE` — путь к Netscape cookies.txt;
   - `PC_YT_COOKIES_FROM_BROWSER` — браузер yt-dlp
     (`chrome`/`firefox`/`edge`, с опциональным профилем `browser:profile`).
-  Cookie-опции добавляются во **все** yt-dlp вызовы: resolve
-  (`ingest/youtube.py`), metadata/audio (`extract/`). Без cookies
-  поведение прежнее (публичные источники работают как раньше).
+  Cookie-опции применяются **только где нужна авторизация**: resolve
+  источника (`ingest/youtube.py`) и drain-вызовы. Субтитры и скачивание
+  аудио/видео остаются анонимными — авторизованной сессии YouTube
+  отдаёт SABR-only набор форматов (эксперимент аккаунта,
+  yt-dlp#12482), что ломает выбор `bestaudio`/видео-форматов; плюс
+  массовые запросы не должны быть привязаны к аккаунту.
 - ФТ-2: `sources add https://www.youtube.com/playlist?list=WL` при
   настроенных cookies резолвится как обычный `yt_playlist` —
   `playlist_id='WL'`, items со стандартными метаданными. Попытка без
