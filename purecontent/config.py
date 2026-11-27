@@ -37,6 +37,7 @@ class Config:
     transcribe_probe_min_prob: float = 0.6      # lang confidence threshold (FR-029)
     supadata_key: str | None = None             # Supadata API key, subtitle fallback (FR-030)
     supadata_url: str = "https://api.supadata.ai/v1/transcript"  # endpoint (FR-030)
+    subproxy_url: str | None = None             # CF worker base, subtitle proxy (FR-031)
 
 
 def _parse_cmds_json(raw: str | None) -> dict[str, str]:
@@ -96,4 +97,5 @@ def load_config() -> Config:
         supadata_url=os.environ.get(
             "PC_SUPADATA_URL", "https://api.supadata.ai/v1/transcript"
         ),
+        subproxy_url=os.environ.get("PC_SUBPROXY_URL") or None,
     )

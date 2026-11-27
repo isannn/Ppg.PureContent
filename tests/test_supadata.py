@@ -93,7 +93,7 @@ def test_fetch_supadata_error(monkeypatch) -> None:
 # --- fallback wiring (AC-2/AC-3) ---------------------------------------------
 
 
-def test_fetch_subs_falls_back_to_supadata(monkeypatch) -> None:
+def test_fetch_subs_falls_back_to_supadata(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         subs, "get_video_info",
         lambda *a, **k: (_ for _ in ()).throw(SubtitleError("HTTP Error 429")),
@@ -102,23 +102,23 @@ def test_fetch_subs_falls_back_to_supadata(monkeypatch) -> None:
         subs, "fetch_supadata",
         lambda *a, **k: ([Cue(0, 1000, "x")], Track("supadata", "en", "", "json")),
     )
-    cfg = _config(supadata_key="k")
+    cfg = _config(media_dir=tmp_path, supadata_key="k")
     cues, track = fetch_subs("https://youtu.be/x", None, cfg)
     assert track.origin == "supadata" and cues == [Cue(0, 1000, "x")]
 
 
-def test_fetch_subs_supadata_miss_reraises(monkeypatch) -> None:
+def test_fetch_subs_supadata_miss_reraises(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         subs, "get_video_info",
         lambda *a, **k: (_ for _ in ()).throw(SubtitleError("HTTP Error 429")),
     )
     monkeypatch.setattr(subs, "fetch_supadata", lambda *a, **k: None)
-    cfg = _config(supadata_key="k")
+    cfg = _config(media_dir=tmp_path, supadata_key="k")
     with pytest.raises(SubtitleError, match="429"):
         fetch_subs("https://youtu.be/x", None, cfg)
 
 
-def test_fetch_subs_no_key_no_fallback(monkeypatch) -> None:
+def test_fetch_subs_no_key_no_fallback(monkeypatch, tmp_path) -> None:
     calls = []
     monkeypatch.setattr(
         subs, "get_video_info",
@@ -128,7 +128,7 @@ def test_fetch_subs_no_key_no_fallback(monkeypatch) -> None:
         subs, "fetch_supadata", lambda *a, **k: calls.append(1) or None
     )
     with pytest.raises(SubtitleError, match="429"):
-        fetch_subs("https://youtu.be/x", None, _config())
+        fetch_subs("https://youtu.be/x", None, _config(media_dir=tmp_path))
     assert calls == []
 
 
@@ -148,27 +148,44 @@ def test_429_marks_cdn_ban(monkeypatch, tmp_path) -> None:
     assert subs._cdn_ban_active(cfg)
 
 
-def test_active_ban_skips_youtube(monkeypatch, tmp_path) -> None:
+def test_active_ban_skips_track_download(monkeypatch, tmp_path) -> None:
+    # Ban short-circuits the track *download* only: metadata + track pick
+    # still run — the picked timedtext URL feeds the CF-worker path (FR-031).
     cfg = _config(media_dir=tmp_path, supadata_key="k")
     subs._mark_cdn_ban(cfg)
-    calls = []
+    track = Track("auto", "en", "https://tt/t", "vtt")
+    monkeypatch.setattr(subs, "get_video_info", lambda *a, **k: {"id": "x"})
+    monkeypatch.setattr(subs, "pick_track", lambda info: track)
     monkeypatch.setattr(
-        subs, "get_video_info", lambda *a, **k: calls.append(1) or {}
+        subs, "fetch_track_text",
+        lambda *a, **k: pytest.fail("download must not be attempted"),
     )
     monkeypatch.setattr(
         subs, "fetch_supadata",
         lambda *a, **k: ([Cue(0, 500, "s")], Track("supadata", "en", "", "json")),
     )
     cues, track = fetch_subs("https://youtu.be/x", None, cfg)
-    assert calls == []  # youtube path never touched
     assert track.origin == "supadata"
 
 
-def test_active_ban_no_key_fails_fast(monkeypatch, tmp_path) -> None:
+def test_active_ban_no_track_returns_none(monkeypatch, tmp_path) -> None:
+    # Active ban + video without ru/en subs -> whisper path, like normal.
     cfg = _config(media_dir=tmp_path)
     subs._mark_cdn_ban(cfg)
+    monkeypatch.setattr(subs, "get_video_info", lambda *a, **k: {"id": "x"})
+    monkeypatch.setattr(subs, "pick_track", lambda info: None)
+    assert fetch_subs("https://youtu.be/x", None, cfg) is None
+
+
+def test_active_ban_no_fallbacks_fails_fast(monkeypatch, tmp_path) -> None:
+    cfg = _config(media_dir=tmp_path)
+    subs._mark_cdn_ban(cfg)
+    track = Track("auto", "en", "https://tt/t", "vtt")
+    monkeypatch.setattr(subs, "get_video_info", lambda *a, **k: {"id": "x"})
+    monkeypatch.setattr(subs, "pick_track", lambda info: track)
     monkeypatch.setattr(
-        subs, "get_video_info", lambda *a, **k: pytest.fail("must not be called")
+        subs, "fetch_track_text",
+        lambda *a, **k: pytest.fail("download must not be attempted"),
     )
     with pytest.raises(SubtitleError, match="CDN banned"):
         fetch_subs("https://youtu.be/x", None, cfg)

@@ -14,7 +14,7 @@ import time
 import urllib.request
 import urllib.parse
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import unescape
 from typing import Any
 
@@ -44,10 +44,11 @@ class SubtitleError(RuntimeError):
 class Track:
     """Chosen subtitle track (FT-2)."""
 
-    origin: str  # manual | auto
+    origin: str  # manual | auto | supadata
     lang: str
     url: str
     ext: str
+    via: str | None = None  # "subproxy" when fetched via CF worker (FR-031)
 
 
 def _lang_match(key: str, lang: str) -> bool:
@@ -276,6 +277,39 @@ def fetch_supadata(
     return cues, Track(origin="supadata", lang=lang, url=url, ext="json")
 
 
+def fetch_subproxy(
+    track: Track, base_url: str
+) -> tuple[list[Cue], Track] | None:
+    """Fetch the chosen YouTube track through a CF-worker proxy (FR-031).
+
+    The worker fetches the timedtext URL server-side from a Cloudflare
+    edge IP, bypassing IP-scoped timedtext bans. Same track object is
+    returned with via='subproxy'; auto-sub dedup still applies.
+    """
+    try:
+        req = urllib.request.Request(
+            f"{base_url}?u={urllib.parse.quote(track.url, safe='')}"
+        )
+        with urllib.request.urlopen(req, timeout=SOCKET_TIMEOUT_SEC) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+    except Exception as exc:
+        log.warning("subproxy fetch failed: %s", exc)
+        return None
+    try:
+        cues = parse_track_payload(body, track.ext)
+    except Exception as exc:
+        log.warning("subproxy payload parse failed: %s", exc)
+        return None
+    if track.origin == "auto":
+        cues = dedup_auto(cues)
+    if not cues:
+        return None
+    log.info(
+        "subproxy: %d cues, %s %s track", len(cues), track.origin, track.lang
+    )
+    return cues, replace(track, via="subproxy")
+
+
 def _ban_file(config) -> "Path | None":
     """Marker file recording a YouTube CDN (timedtext) ban (FR-030)."""
     if config is None:
@@ -311,6 +345,27 @@ def _mark_cdn_ban(config) -> None:
         pass
 
 
+def _alt_providers(
+    video_url: str, track: "Track | None", config
+) -> "tuple[list[Cue], Track] | None":
+    """Alternative subtitle sources when the YouTube path fails (FR-030/031).
+
+    CF worker first (needs the picked track's timedtext URL — free),
+    then Supadata (paid quota last resort).
+    """
+    base = getattr(config, "subproxy_url", None) if config else None
+    if track is not None and base:
+        via_proxy = fetch_subproxy(track, base)
+        if via_proxy is not None:
+            return via_proxy
+    key = getattr(config, "supadata_key", None) if config else None
+    if key:
+        via_supadata = fetch_supadata(video_url, key, config.supadata_url)
+        if via_supadata is not None:
+            return via_supadata
+    return None
+
+
 def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue], Track] | None:
     """Full subtitle path: metadata -> track pick -> fetch -> parse/dedup.
 
@@ -321,23 +376,28 @@ def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue
     cookie-free; cookies are used only where auth is required (private
     playlist resolve, drain removal).
 
-    On YouTube-path failure falls back to the Supadata API when
-    PC_SUPADATA_KEY is configured (FR-030); 'no tracks' still goes
-    straight to the whisper fallback (native mode would miss too).
+    On YouTube-path failure falls back to CF worker / Supadata when
+    configured (FR-030/031); 'no tracks' still goes straight to the
+    whisper fallback.
 
     A timedtext 429 marks the CDN banned (marker file): while active the
-    YouTube path is skipped entirely and only Supadata is tried (FR-030).
+    track download is skipped but metadata/track-pick still run — their
+    URLs feed the CF-worker path (FR-031).
     """
-    key = getattr(config, "supadata_key", None) if config else None
     if _cdn_ban_active(config):
-        log.info("yt CDN ban marker active, skipping youtube subs")
-        if key:
-            via_supadata = fetch_supadata(
-                video_url, key, config.supadata_url
-            )
-            if via_supadata is not None:
-                return via_supadata
+        log.info("yt CDN ban marker active, skipping track download")
+        try:
+            info = get_video_info(video_url, proxy)
+            track = pick_track(info)
+        except SubtitleError:
+            track = None
+        if track is None:
+            return None
+        alt = _alt_providers(video_url, track, config)
+        if alt is not None:
+            return alt
         raise SubtitleError("youtube CDN banned (timedtext 429)")
+    track = None
     try:
         info = get_video_info(video_url, proxy)
         track = pick_track(info)
@@ -357,12 +417,7 @@ def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue
     except SubtitleError as exc:
         if "429" in str(exc):
             _mark_cdn_ban(config)
-        if not key:
-            raise
-        log.info("youtube subs failed (%s), trying supadata", exc)
-        via_supadata = fetch_supadata(
-            video_url, key, config.supadata_url
-        )
-        if via_supadata is not None:
-            return via_supadata
+        alt = _alt_providers(video_url, track, config)
+        if alt is not None:
+            return alt
         raise

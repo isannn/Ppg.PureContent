@@ -278,6 +278,7 @@ def extract_item(conn, item: dict[str, Any], config: Config) -> ItemResult:
         meta_patch = {
             "transcript": {
                 "origin": origin,
+                "via": track.via if track else None,
                 "lang": track.lang if track else probed_lang,
                 "lang_prob": probed_prob,
                 "ext": track.ext if track else None,
