@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+import urllib.request
+import urllib.parse
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from html import unescape
@@ -237,6 +239,42 @@ def fetch_track_text(track: Track, proxy: str | None, config) -> str:
         raise SubtitleError(f"subtitle download failed: {exc}") from exc
 
 
+def fetch_supadata(
+    video_url: str, key: str, api_url: str
+) -> tuple[list[Cue], Track] | None:
+    """Fetch a native transcript via the Supadata API (FR-030).
+
+    Direct connection (api.supadata.ai is not behind the YouTube CDN);
+    one call = one credit. Returns (cues, track) with origin='supadata',
+    or None on empty/miss/error responses.
+    """
+    url = (
+        f"{api_url}?url={urllib.parse.quote(video_url, safe='')}&mode=native"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"x-api-key": key})
+        with urllib.request.urlopen(req, timeout=SOCKET_TIMEOUT_SEC) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception as exc:
+        log.warning("supadata fetch failed for %s: %s", video_url, exc)
+        return None
+    segments = data.get("content") if isinstance(data, dict) else None
+    if not segments:
+        return None
+    cues = [
+        Cue(int(s.get("offset") or 0),
+            int(s.get("offset") or 0) + int(s.get("duration") or 0),
+            _clean_text(str(s.get("text") or "")))
+        for s in segments
+    ]
+    cues = [c for c in cues if c.text]
+    if not cues:
+        return None
+    lang = str(data.get("lang") or "")
+    log.info("supadata: %d segments, lang=%s for %s", len(cues), lang, video_url)
+    return cues, Track(origin="supadata", lang=lang, url=url, ext="json")
+
+
 def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue], Track] | None:
     """Full subtitle path: metadata -> track pick -> fetch -> parse/dedup.
 
@@ -246,17 +284,35 @@ def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue
     SABR-only/experimental format sets — subtitle and media paths stay
     cookie-free; cookies are used only where auth is required (private
     playlist resolve, drain removal).
+
+    On YouTube-path failure falls back to the Supadata API when
+    PC_SUPADATA_KEY is configured (FR-030); 'no tracks' still goes
+    straight to the whisper fallback (native mode would miss too).
     """
-    info = get_video_info(video_url, proxy)
-    track = pick_track(info)
-    if track is None:
-        log.info("no ru/en subtitle tracks for %s", video_url)
-        return None
-    log.info("picked %s %s track (%s)", track.origin, track.lang, track.ext)
-    body = fetch_track_text(track, proxy, config)
-    cues = parse_track_payload(body, track.ext)
-    if track.origin == "auto":
-        cues = dedup_auto(cues)
-    if not cues:
-        raise SubtitleError(f"subtitle track {track.lang} parsed to zero cues")
-    return cues, track
+    try:
+        info = get_video_info(video_url, proxy)
+        track = pick_track(info)
+        if track is None:
+            log.info("no ru/en subtitle tracks for %s", video_url)
+            return None
+        log.info("picked %s %s track (%s)", track.origin, track.lang, track.ext)
+        body = fetch_track_text(track, proxy, config)
+        cues = parse_track_payload(body, track.ext)
+        if track.origin == "auto":
+            cues = dedup_auto(cues)
+        if not cues:
+            raise SubtitleError(
+                f"subtitle track {track.lang} parsed to zero cues"
+            )
+        return cues, track
+    except SubtitleError as exc:
+        key = getattr(config, "supadata_key", None) if config else None
+        if not key:
+            raise
+        log.info("youtube subs failed (%s), trying supadata", exc)
+        via_supadata = fetch_supadata(
+            video_url, key, config.supadata_url
+        )
+        if via_supadata is not None:
+            return via_supadata
+        raise

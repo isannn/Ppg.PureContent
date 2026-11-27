@@ -35,6 +35,8 @@ class Config:
     transcriber_cmds: dict[str, str] = field(default_factory=dict)  # lang->cmd map, "*"=default (FR-029)
     transcribe_probe_seconds: int = 90          # audio sample length for the probe (FR-029)
     transcribe_probe_min_prob: float = 0.6      # lang confidence threshold (FR-029)
+    supadata_key: str | None = None             # Supadata API key, subtitle fallback (FR-030)
+    supadata_url: str = "https://api.supadata.ai/v1/transcript"  # endpoint (FR-030)
 
 
 def _parse_cmds_json(raw: str | None) -> dict[str, str]:
@@ -89,5 +91,9 @@ def load_config() -> Config:
         ),
         transcribe_probe_min_prob=float(
             os.environ.get("PC_TRANSCRIBE_PROBE_MIN_PROB", "0.6")
+        ),
+        supadata_key=os.environ.get("PC_SUPADATA_KEY") or None,
+        supadata_url=os.environ.get(
+            "PC_SUPADATA_URL", "https://api.supadata.ai/v1/transcript"
         ),
     )

@@ -1,0 +1,132 @@
+"""FR-030: Supadata subtitle fallback — response parsing and fetch_subs wiring."""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from purecontent.config import Config
+from purecontent.extract.chunker import Cue
+from purecontent.extract import subtitles as subs
+from purecontent.extract.subtitles import (
+    SubtitleError,
+    Track,
+    fetch_subs,
+    fetch_supadata,
+)
+
+
+def _config(**kw) -> Config:
+    base = dict(
+        pg_conn=None,
+        pc_proxy=None,
+        media_dir=Path("media"),
+        ollama_url="",
+        llm_model=None,
+        llm_base_url="",
+        llm_api_key=None,
+        log_level="INFO",
+        transcriber_cmd=None,
+        transcriber_timeout_sec=10,
+        ffmpeg_bin="ffmpeg",
+        subscope_conn=None,
+        ocr_cmd=None,
+        ocr_timeout_sec=120,
+        yt_min_interval=0.0,
+        yt_max_retries=3,
+        yt_backoff_sec=30.0,
+        yt_retry_after_hours=1.0,
+        subscope_media_dir=None,
+    )
+    base.update(kw)
+    return Config(**base)
+
+
+def _supadata_response(segments, lang="en"):
+    body = json.dumps({"lang": lang, "content": segments}).encode()
+    resp = MagicMock()
+    resp.read.return_value = body
+    resp.__enter__ = lambda s: s
+    resp.__exit__ = MagicMock(return_value=False)
+    return resp
+
+
+# --- parsing (AC-1) ----------------------------------------------------------
+
+
+def test_fetch_supadata_parses_segments(monkeypatch) -> None:
+    resp = _supadata_response(
+        [
+            {"text": "hello world", "offset": 1000, "duration": 2000},
+            {"text": "second part", "offset": 3000, "duration": 1500},
+        ]
+    )
+    monkeypatch.setattr(
+        subs.urllib.request, "urlopen", lambda *a, **k: resp
+    )
+    cues, track = fetch_supadata("https://youtu.be/x", "k", "https://api.test/t")
+    assert cues == [
+        Cue(1000, 3000, "hello world"),
+        Cue(3000, 4500, "second part"),
+    ]
+    assert track.origin == "supadata" and track.lang == "en"
+
+
+def test_fetch_supadata_empty(monkeypatch) -> None:
+    resp = _supadata_response([])
+    monkeypatch.setattr(subs.urllib.request, "urlopen", lambda *a, **k: resp)
+    assert fetch_supadata("https://youtu.be/x", "k", "https://api.test/t") is None
+
+
+def test_fetch_supadata_error(monkeypatch) -> None:
+    def boom(*a, **k):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(subs.urllib.request, "urlopen", boom)
+    assert fetch_supadata("https://youtu.be/x", "k", "https://api.test/t") is None
+
+
+# --- fallback wiring (AC-2/AC-3) ---------------------------------------------
+
+
+def test_fetch_subs_falls_back_to_supadata(monkeypatch) -> None:
+    monkeypatch.setattr(
+        subs, "get_video_info",
+        lambda *a, **k: (_ for _ in ()).throw(SubtitleError("HTTP Error 429")),
+    )
+    monkeypatch.setattr(
+        subs, "fetch_supadata",
+        lambda *a, **k: ([Cue(0, 1000, "x")], Track("supadata", "en", "", "json")),
+    )
+    cfg = _config(supadata_key="k")
+    cues, track = fetch_subs("https://youtu.be/x", None, cfg)
+    assert track.origin == "supadata" and cues == [Cue(0, 1000, "x")]
+
+
+def test_fetch_subs_supadata_miss_reraises(monkeypatch) -> None:
+    monkeypatch.setattr(
+        subs, "get_video_info",
+        lambda *a, **k: (_ for _ in ()).throw(SubtitleError("HTTP Error 429")),
+    )
+    monkeypatch.setattr(subs, "fetch_supadata", lambda *a, **k: None)
+    cfg = _config(supadata_key="k")
+    with pytest.raises(SubtitleError, match="429"):
+        fetch_subs("https://youtu.be/x", None, cfg)
+
+
+def test_fetch_subs_no_key_no_fallback(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(
+        subs, "get_video_info",
+        lambda *a, **k: (_ for _ in ()).throw(SubtitleError("HTTP Error 429")),
+    )
+    monkeypatch.setattr(
+        subs, "fetch_supadata", lambda *a, **k: calls.append(1) or None
+    )
+    with pytest.raises(SubtitleError, match="429"):
+        fetch_subs("https://youtu.be/x", None, _config())
+    assert calls == []
