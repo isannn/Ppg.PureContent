@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -14,7 +15,8 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT_SEC = 300
-MAX_RETRIES = 1  # retries on transport/5xx failures
+MAX_RETRIES = 3  # retries on transport/5xx failures
+RETRY_DELAY_SEC = 10.0  # * attempt number; acp respawn needs a beat
 
 
 class SummarizeError(RuntimeError):
@@ -56,10 +58,13 @@ def chat_complete(
             last_error = SummarizeError(f"LLM HTTP {exc.code}: {detail}")
             if exc.code < 500 or attempt == retries:
                 raise last_error from exc
+            # 5xx (e.g. acp crash+respawn): pause before retrying
+            time.sleep(RETRY_DELAY_SEC * (attempt + 1))
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             last_error = SummarizeError(f"LLM request failed: {exc}")
             if attempt == retries:
                 raise last_error from exc
+            time.sleep(RETRY_DELAY_SEC * (attempt + 1))
         except (KeyError, IndexError, json.JSONDecodeError) as exc:
             raise SummarizeError(f"unexpected LLM response: {exc}") from exc
         log.warning("LLM attempt %d failed: %s", attempt + 1, last_error)

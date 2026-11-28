@@ -157,6 +157,7 @@ def test_chat_complete_5xx_retries(monkeypatch: pytest.MonkeyPatch) -> None:
         return FakeResp(_ok_payload("ok"))
 
     monkeypatch.setattr(llm.urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(llm.time, "sleep", lambda *_: None)
     assert chat_complete("http://x", None, "m", []) == "ok"
     assert len(calls) == 2
 
@@ -169,9 +170,25 @@ def test_chat_complete_url_error_retries(monkeypatch: pytest.MonkeyPatch) -> Non
         raise urllib.error.URLError("conn refused")
 
     monkeypatch.setattr(llm.urllib.request, "urlopen", down)
+    monkeypatch.setattr(llm.time, "sleep", lambda *_: None)
     with pytest.raises(SummarizeError, match="request failed"):
         chat_complete("http://x", None, "m", [])
-    assert len(calls) == 2
+    assert len(calls) == 1 + llm.MAX_RETRIES
+
+
+def test_chat_complete_retry_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    delays = []
+    calls = []
+
+    def down(req, timeout=None):
+        calls.append(1)
+        raise urllib.error.HTTPError(req.full_url, 502, "err", {}, None)
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", down)
+    monkeypatch.setattr(llm.time, "sleep", delays.append)
+    with pytest.raises(SummarizeError, match="HTTP 502"):
+        chat_complete("http://x", None, "m", [])
+    assert delays == [llm.RETRY_DELAY_SEC * i for i in (1, 2, 3)]
 
 
 # --- CLI parser (task-15) --------------------------------------------------
