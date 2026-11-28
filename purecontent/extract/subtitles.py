@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import subprocess
 import time
 import urllib.request
 import urllib.parse
@@ -277,8 +278,33 @@ def fetch_supadata(
     return cues, Track(origin="supadata", lang=lang, url=url, ext="json")
 
 
+def _subproxy_get(url: str, proxy: str | None) -> str | None:
+    """GET the worker URL via curl.exe (schannel TLS).
+
+    Cloudflare's browser-integrity check (error 1010) rejects the
+    OpenSSL fingerprint of urllib/curl_cffi on *.workers.dev; Windows
+    curl with schannel passes. Proxy is applied via --socks5-hostname.
+    """
+    cmd = ["curl.exe", "-sS", "-f", "--max-time", "60"]
+    if proxy:
+        p = urllib.parse.urlparse(proxy)
+        cmd += ["--socks5-hostname", f"{p.hostname}:{p.port}"]
+    cmd.append(url)
+    try:
+        res = subprocess.run(cmd, capture_output=True, timeout=90)
+    except Exception as exc:
+        log.warning("subproxy curl failed: %s", exc)
+        return None
+    if res.returncode != 0:
+        log.warning(
+            "subproxy curl rc=%s: %s", res.returncode, res.stderr[:200]
+        )
+        return None
+    return res.stdout.decode("utf-8", errors="replace")
+
+
 def fetch_subproxy(
-    track: Track, base_url: str
+    track: Track, base_url: str, proxy: str | None = None
 ) -> tuple[list[Cue], Track] | None:
     """Fetch the chosen YouTube track through a CF-worker proxy (FR-031).
 
@@ -286,14 +312,10 @@ def fetch_subproxy(
     edge IP, bypassing IP-scoped timedtext bans. Same track object is
     returned with via='subproxy'; auto-sub dedup still applies.
     """
-    try:
-        req = urllib.request.Request(
-            f"{base_url}?u={urllib.parse.quote(track.url, safe='')}"
-        )
-        with urllib.request.urlopen(req, timeout=SOCKET_TIMEOUT_SEC) as resp:
-            body = resp.read().decode("utf-8", errors="replace")
-    except Exception as exc:
-        log.warning("subproxy fetch failed: %s", exc)
+    body = _subproxy_get(
+        f"{base_url}?u={urllib.parse.quote(track.url, safe='')}", proxy
+    )
+    if body is None:
         return None
     try:
         cues = parse_track_payload(body, track.ext)
@@ -346,7 +368,7 @@ def _mark_cdn_ban(config) -> None:
 
 
 def _alt_providers(
-    video_url: str, track: "Track | None", config
+    video_url: str, track: "Track | None", config, proxy: str | None = None
 ) -> "tuple[list[Cue], Track] | None":
     """Alternative subtitle sources when the YouTube path fails (FR-030/031).
 
@@ -355,7 +377,7 @@ def _alt_providers(
     """
     base = getattr(config, "subproxy_url", None) if config else None
     if track is not None and base:
-        via_proxy = fetch_subproxy(track, base)
+        via_proxy = fetch_subproxy(track, base, proxy)
         if via_proxy is not None:
             return via_proxy
     key = getattr(config, "supadata_key", None) if config else None
@@ -393,7 +415,7 @@ def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue
             track = None
         if track is None:
             return None
-        alt = _alt_providers(video_url, track, config)
+        alt = _alt_providers(video_url, track, config, proxy)
         if alt is not None:
             return alt
         raise SubtitleError("youtube CDN banned (timedtext 429)")
@@ -417,7 +439,7 @@ def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue
     except SubtitleError as exc:
         if "429" in str(exc):
             _mark_cdn_ban(config)
-        alt = _alt_providers(video_url, track, config)
+        alt = _alt_providers(video_url, track, config, proxy)
         if alt is not None:
             return alt
         raise

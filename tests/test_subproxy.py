@@ -51,21 +51,11 @@ _VTT = (
 )
 
 
-def _resp(body: bytes):
-    r = MagicMock()
-    r.read.return_value = body
-    r.__enter__ = lambda s: s
-    r.__exit__ = MagicMock(return_value=False)
-    return r
-
-
 # --- fetch_subproxy (AC-1) ---------------------------------------------------
 
 
 def test_fetch_subproxy_parses_track(monkeypatch) -> None:
-    monkeypatch.setattr(
-        subs.urllib.request, "urlopen", lambda *a, **k: _resp(_VTT.encode())
-    )
+    monkeypatch.setattr(subs, "_subproxy_get", lambda *a, **k: _VTT)
     track = Track("manual", "en", "https://www.youtube.com/api/timedtext?v=x", "vtt")
     cues, out = fetch_subproxy(track, "https://w.test")
     assert cues == [Cue(1000, 3000, "hello"), Cue(3000, 5000, "world")]
@@ -74,10 +64,10 @@ def test_fetch_subproxy_parses_track(monkeypatch) -> None:
 
 def test_fetch_subproxy_encodes_url(monkeypatch) -> None:
     seen = []
-    def grab(req, **k):
-        seen.append(req.full_url)
-        return _resp(_VTT.encode())
-    monkeypatch.setattr(subs.urllib.request, "urlopen", grab)
+    def grab(url, proxy=None):
+        seen.append(url)
+        return _VTT
+    monkeypatch.setattr(subs, "_subproxy_get", grab)
     track = Track("auto", "en", "https://www.youtube.com/api/timedtext?v=a&fmt=vtt", "vtt")
     fetch_subproxy(track, "https://w.test")
     assert seen[0].startswith("https://w.test?u=")
@@ -90,19 +80,45 @@ def test_fetch_subproxy_auto_dedups(monkeypatch) -> None:
         "00:00:01.000 --> 00:00:02.000\nsame line\n\n"
         "00:00:01.500 --> 00:00:03.000\nsame line\n"
     )
-    monkeypatch.setattr(
-        subs.urllib.request, "urlopen", lambda *a, **k: _resp(dup_vtt.encode())
-    )
+    monkeypatch.setattr(subs, "_subproxy_get", lambda *a, **k: dup_vtt)
     track = Track("auto", "en", "https://tt", "vtt")
     cues, _ = fetch_subproxy(track, "https://w.test")
     assert len(cues) == 1 and cues[0].text == "same line"
 
 
 def test_fetch_subproxy_error_returns_none(monkeypatch) -> None:
-    def boom(*a, **k):
-        raise OSError("unreachable")
-    monkeypatch.setattr(subs.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(subs, "_subproxy_get", lambda *a, **k: None)
     assert fetch_subproxy(Track("auto", "en", "u", "vtt"), "https://w.test") is None
+
+
+def test_subproxy_get_passes_proxy(monkeypatch) -> None:
+    cmds = []
+    class R:
+        returncode = 0
+        stdout = b"body"
+        stderr = b""
+    def run(cmd, **k):
+        cmds.append(cmd)
+        return R()
+    monkeypatch.setattr(subs.subprocess, "run", run)
+    out = subs._subproxy_get("https://w.test/?u=x", "socks5://127.0.0.1:12334")
+    assert out == "body"
+    assert cmds[0][0] == "curl.exe"
+    i = cmds[0].index("--socks5-hostname")
+    assert cmds[0][i + 1] == "127.0.0.1:12334"
+
+
+def test_subproxy_get_no_proxy(monkeypatch) -> None:
+    cmds = []
+    class R:
+        returncode = 0
+        stdout = b"body"
+        stderr = b""
+    monkeypatch.setattr(
+        subs.subprocess, "run", lambda cmd, **k: cmds.append(cmd) or R()
+    )
+    subs._subproxy_get("https://w.test/?u=x", None)
+    assert "--socks5-hostname" not in cmds[0]
 
 
 # --- ordering in fetch_subs (AC-2) -------------------------------------------
@@ -120,7 +136,7 @@ def test_429_goes_to_subproxy_before_supadata(monkeypatch) -> None:
     called = []
     monkeypatch.setattr(
         subs, "fetch_subproxy",
-        lambda t, base: called.append("worker")
+        lambda t, base, proxy=None: called.append("worker")
         or ([Cue(0, 500, "w")], Track("auto", "en", "u", "vtt", via="subproxy")),
     )
     monkeypatch.setattr(
@@ -165,7 +181,7 @@ def test_active_ban_uses_subproxy_url(monkeypatch, tmp_path) -> None:
     )
     monkeypatch.setattr(
         subs, "fetch_subproxy",
-        lambda t, base: ([Cue(0, 500, "w")], Track("auto", "en", "u", "vtt", via="subproxy")),
+        lambda t, base, proxy=None: ([Cue(0, 500, "w")], Track("auto", "en", "u", "vtt", via="subproxy")),
     )
     cues, out = fetch_subs("https://youtu.be/x", None, cfg)
     assert out.via == "subproxy"
