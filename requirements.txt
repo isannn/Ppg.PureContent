@@ -8,3 +8,4 @@ fastapi>=0.115      # web UI (FR-012)
 uvicorn>=0.30       # ASGI server for web UI (FR-012)
 pymupdf
 python-multipart==0.0.20
+curl_cffi>=0.17    # browser-TLS media download — yt-dlp/urllib get throttled on googlevideo (FR-032)

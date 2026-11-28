@@ -50,10 +50,32 @@ def download_video(
 
     out_dir = media_dir / "items" / str(item_id)
     out_dir.mkdir(parents=True, exist_ok=True)
-    existing = sorted(out_dir.glob("video.*"))
+    existing = [
+        p for p in sorted(out_dir.glob("video.*"))
+        if p.suffix not in (".part", ".ytdl")
+    ]
     if existing:
         log.info("reusing video file %s", existing[0])
         return existing[0]
+    from .downloader import DownloadError, download_url, resolve_format
+
+    try:
+        # Browser-TLS path (FR-032): googlevideo throttles OpenSSL
+        # fingerprints to ~25 KB/s; chrome impersonation runs at MB/s.
+        def _fast() -> None:
+            cdn, headers, ext = resolve_format(url, VIDEO_FORMAT, config.pc_proxy)
+            download_url(cdn, headers, out_dir / f"video.{ext}", config.pc_proxy)
+
+        call_with_retry(_fast, config, "video download")
+        produced = [
+            p for p in sorted(out_dir.glob("video.*"))
+            if p.suffix not in (".part", ".ytdl")
+        ]
+        if produced:
+            log.info("video downloaded: %s", produced[0])
+            return produced[0]
+    except DownloadError as exc:
+        log.warning("fast download failed (%s), falling back to yt-dlp", exc)
     opts: dict[str, Any] = {
         "format": VIDEO_FORMAT,
         "outtmpl": str(out_dir / VIDEO_TEMPLATE),

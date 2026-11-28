@@ -60,6 +60,21 @@ def download_audio(url: str, item_id: int, config: Config, media_dir: Path) -> P
 
     out_dir = media_dir / "items" / str(item_id)
     out_dir.mkdir(parents=True, exist_ok=True)
+    from .downloader import DownloadError, download_url, resolve_format
+
+    try:
+        # Browser-TLS path (FR-032) — throttled fingerprints crawl.
+        def _fast() -> None:
+            cdn, headers, ext = resolve_format(url, "bestaudio", config.pc_proxy)
+            download_url(cdn, headers, out_dir / f"audio.{ext}", config.pc_proxy)
+
+        call_with_retry(_fast, config, "audio download")
+        produced = sorted(out_dir.glob("audio.*"))
+        if produced:
+            log.info("audio downloaded: %s", produced[0])
+            return produced[0]
+    except DownloadError as exc:
+        log.warning("fast download failed (%s), falling back to yt-dlp", exc)
     opts: dict[str, Any] = {
         "format": "bestaudio",
         "outtmpl": str(out_dir / AUDIO_TEMPLATE),
