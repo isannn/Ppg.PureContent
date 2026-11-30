@@ -20,7 +20,7 @@ import yt_dlp
 from .. import db
 from ..config import Config
 from .chunker import Cue, chunk_cues
-from .subtitles import Track, fetch_subs
+from .subtitles import SubtitleError, Track, fetch_subs, fetch_supadata
 
 log = logging.getLogger(__name__)
 
@@ -278,14 +278,40 @@ def extract_item(conn, item: dict[str, Any], config: Config) -> ItemResult:
     url = video_url(item)
     db.set_item_extracting(conn, item_id)
     try:
-        subs = fetch_subs(url, config.pc_proxy, config)
+        asr_ready = bool(config.transcribe_probe_cmd or config.transcriber_cmd)
+        subs = None
+        subs_err: SubtitleError | None = None
+        try:
+            # ASR configured -> Supadata stays the outside last resort
+            # (FR-033): the local transcriber goes ahead of the paid quota.
+            subs = fetch_subs(
+                url, config.pc_proxy, config, allow_supadata=not asr_ready
+            )
+        except SubtitleError as exc:
+            subs_err = exc
         no_subs = subs is None
         probed_lang = probed_prob = None
         if no_subs:
-            cues, origin, probed_lang, probed_prob = _transcriber_path(
-                item, config
-            )
-            track: Track | None = None
+            if subs_err is not None and not asr_ready:
+                raise subs_err
+            try:
+                cues, origin, probed_lang, probed_prob = _transcriber_path(
+                    item, config
+                )
+                track: Track | None = None
+            except Exception:
+                if not (asr_ready and config.supadata_key):
+                    raise
+                log.info(
+                    "item %s: ASR failed, supadata last resort", item_id
+                )
+                via = fetch_supadata(
+                    url, config.supadata_key, config.supadata_url
+                )
+                if via is None:
+                    raise
+                cues, track = via
+                origin = track.origin
         else:
             cues, track = subs
             origin = track.origin

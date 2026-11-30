@@ -368,12 +368,17 @@ def _mark_cdn_ban(config) -> None:
 
 
 def _alt_providers(
-    video_url: str, track: "Track | None", config, proxy: str | None = None
+    video_url: str,
+    track: "Track | None",
+    config,
+    proxy: str | None = None,
+    allow_supadata: bool = True,
 ) -> "tuple[list[Cue], Track] | None":
     """Alternative subtitle sources when the YouTube path fails (FR-030/031).
 
     CF worker first (needs the picked track's timedtext URL — free),
-    then Supadata (paid quota last resort).
+    then Supadata (paid quota). allow_supadata=False keeps Supadata as
+    an outside last resort when the local ASR path is available (FR-033).
     """
     base = getattr(config, "subproxy_url", None) if config else None
     if track is not None and base:
@@ -381,14 +386,19 @@ def _alt_providers(
         if via_proxy is not None:
             return via_proxy
     key = getattr(config, "supadata_key", None) if config else None
-    if key:
+    if key and allow_supadata:
         via_supadata = fetch_supadata(video_url, key, config.supadata_url)
         if via_supadata is not None:
             return via_supadata
     return None
 
 
-def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue], Track] | None:
+def fetch_subs(
+    video_url: str,
+    proxy: str | None,
+    config=None,
+    allow_supadata: bool = True,
+) -> tuple[list[Cue], Track] | None:
     """Full subtitle path: metadata -> track pick -> fetch -> parse/dedup.
 
     Returns (cues, track) or None when no suitable track exists (FT-5).
@@ -415,7 +425,7 @@ def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue
             track = None
         if track is None:
             return None
-        alt = _alt_providers(video_url, track, config, proxy)
+        alt = _alt_providers(video_url, track, config, proxy, allow_supadata)
         if alt is not None:
             return alt
         raise SubtitleError("youtube CDN banned (timedtext 429)")
@@ -439,7 +449,7 @@ def fetch_subs(video_url: str, proxy: str | None, config=None) -> tuple[list[Cue
     except SubtitleError as exc:
         if "429" in str(exc):
             _mark_cdn_ban(config)
-        alt = _alt_providers(video_url, track, config, proxy)
+        alt = _alt_providers(video_url, track, config, proxy, allow_supadata)
         if alt is not None:
             return alt
         raise
