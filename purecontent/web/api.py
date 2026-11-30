@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 from .. import db
 from ..config import Config
+from .html import opt_int
 
 
 def _conn(config: Config) -> Iterator[Any]:
@@ -80,14 +81,16 @@ def api_router(config: Config) -> APIRouter:
     @router.get("/items")
     def items(
         kind: str = Query(""), status: str = Query(""),
-        source_id: int = Query(0), q: str = Query(""),
-        limit: int = Query(50), offset: int = Query(0),
+        source_id: str = Query(""), q: str = Query(""),
+        limit: str = Query(""), offset: str = Query(""),
     ) -> JSONResponse:
+        lim = opt_int(limit) or 50
+        off = opt_int(offset) or 0
         with conn_ctx() as conn:
             rows, total = db.items_page(
                 conn, kind or None, status or None,
-                source_id or None, q or None,
-                offset // max(limit, 1), limit,
+                opt_int(source_id), q or None,
+                off // lim, lim,
             )
         return JSONResponse(_enc({"total": total, "items": rows}))
 
@@ -102,34 +105,36 @@ def api_router(config: Config) -> APIRouter:
     @router.get("/search")
     def search(
         q: str = Query(""), kind: str = Query(""),
-        item_kind: str = Query(""), limit: int = Query(20),
+        item_kind: str = Query(""), limit: str = Query(""),
     ) -> JSONResponse:
         from .. import search as fts
 
         with conn_ctx() as conn:
             hits = fts.search_chunks(
-                conn, q, kind or None, None, item_kind or None, limit
+                conn, q, kind or None, None, item_kind or None,
+                opt_int(limit) or 20,
             )
         return JSONResponse(_enc({"hits": hits}))
 
     @router.get("/summaries")
     def summaries(
-        item_id: int = Query(0), level: str = Query(""),
-        limit: int = Query(100),
+        item_id: str = Query(""), level: str = Query(""),
+        limit: str = Query(""),
     ) -> JSONResponse:
+        iid = opt_int(item_id)
         sql = """
             SELECT id, item_id, level, seq, model, created_at, text
             FROM summaries WHERE TRUE
         """
         params: list[Any] = []
-        if item_id:
+        if iid:
             sql += " AND item_id = %s"
-            params.append(item_id)
+            params.append(iid)
         if level:
             sql += " AND level = %s"
             params.append(level)
         sql += " ORDER BY id LIMIT %s"
-        params.append(limit)
+        params.append(opt_int(limit) or 100)
         with conn_ctx() as conn:
             rows = conn.execute(sql, params).fetchall()
         return JSONResponse(_enc([

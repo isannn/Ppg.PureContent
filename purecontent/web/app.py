@@ -18,7 +18,7 @@ from fastapi.responses import (
 
 from .. import db, ops
 from ..config import Config
-from .html import badge, esc, page, table
+from .html import badge, esc, opt_int, page, table
 
 log = logging.getLogger(__name__)
 
@@ -120,14 +120,16 @@ def create_app(config: Config) -> FastAPI:
     def items(
         kind: str | None = Query(None),
         status: str | None = Query(None),
-        source_id: int | None = Query(None),
+        source_id: str | None = Query(None),
         q: str | None = Query(None),
-        page_: int = Query(0, alias="page"),
+        page_: str | None = Query(None, alias="page"),
     ) -> str:
+        sid = opt_int(source_id)
+        page_no = opt_int(page_) or 0
         with _conn(config) as conn:
             rows, total = db.items_page(
-                conn, kind=kind, status=status, source_id=source_id,
-                q=q, page=page_, size=PAGE_SIZE,
+                conn, kind=kind, status=status, source_id=sid,
+                q=q, page=page_no, size=PAGE_SIZE,
             )
         body = f"<p>total: {total}</p>" + table(
             ["id", "kind", "status", "title", "ext_id", "source"],
@@ -141,17 +143,18 @@ def create_app(config: Config) -> FastAPI:
                 for r in rows
             ],
         )
-        qs = f"kind={kind or ''}&status={status or ''}&source_id={source_id or ''}&q={q or ''}"
+        qs = f"kind={kind or ''}&status={status or ''}&source_id={sid or ''}&q={q or ''}"
         body += '<p class="pager">'
-        if page_ > 0:
-            body += f'<a href="/items?page={page_-1}&{qs}">← prev</a>'
-        if (page_ + 1) * PAGE_SIZE < total:
-            body += f'<a href="/items?page={page_+1}&{qs}">next →</a>'
+        if page_no > 0:
+            body += f'<a href="/items?page={page_no-1}&{qs}">← prev</a>'
+        if (page_no + 1) * PAGE_SIZE < total:
+            body += f'<a href="/items?page={page_no+1}&{qs}">next →</a>'
         body += "</p>"
         return page(f"items — {total}", body)
 
     @app.get("/items/{item_id}", response_class=HTMLResponse)
-    def item(request: Request, item_id: int, full: int = Query(0)) -> str:
+    def item(request: Request, item_id: int, full: str | None = Query(None)) -> str:
+        show_all = bool(opt_int(full))
         with _conn(config) as conn:
             it = db.item_detail(conn, item_id)
         if not it:
@@ -186,7 +189,7 @@ def create_app(config: Config) -> FastAPI:
                 f"t={m['t_ms']}ms {esc(m['path'])}</p>"
                 for m in it["media"][:20]
             )
-        chunks = it["chunks"] if full else it["chunks"][:_CHUNKS_PREVIEW]
+        chunks = it["chunks"] if show_all else it["chunks"][:_CHUNKS_PREVIEW]
         if chunks:
             body += f"<h3>chunks ({len(it['chunks'])})</h3>"
             body += "".join(
@@ -194,7 +197,7 @@ def create_app(config: Config) -> FastAPI:
                 f"<pre>{esc(c['text'][:3000])}</pre>"
                 for c in chunks
             )
-            if not full and len(it["chunks"]) > _CHUNKS_PREVIEW:
+            if not show_all and len(it["chunks"]) > _CHUNKS_PREVIEW:
                 body += f'<p><a href="/items/{item_id}?full=1">show all {len(it["chunks"])} chunks</a></p>'
         return page(f"item {item_id}", body)
 
@@ -265,9 +268,9 @@ def create_app(config: Config) -> FastAPI:
         return RedirectResponse("/sources", status_code=303)
 
     @app.get("/runs", response_class=HTMLResponse)
-    def runs(limit: int = Query(50)) -> str:
+    def runs(limit: str | None = Query(None)) -> str:
         with _conn(config) as conn:
-            rows = db.list_runs(conn, limit=limit)
+            rows = db.list_runs(conn, limit=opt_int(limit) or 50)
         return page("runs", table(
             ["id", "kind", "status", "started", "finished", "stats", "error"],
             [
@@ -287,9 +290,11 @@ def create_app(config: Config) -> FastAPI:
         q: str = Query(""),
         kind: str = Query(""),
         item_kind: str = Query(""),
-        limit: int = Query(20),
+        limit: str | None = Query(None),
     ) -> str:
         from .. import search as fts
+
+        lim = opt_int(limit) or 20
 
         form = (
             '<form method="get" action="/search">'
@@ -302,7 +307,7 @@ def create_app(config: Config) -> FastAPI:
         if q.strip():
             with _conn(config) as conn:
                 hits = fts.search_chunks(
-                    conn, q, kind or None, None, item_kind or None, limit
+                    conn, q, kind or None, None, item_kind or None, lim
                 )
             rows = [
                 [

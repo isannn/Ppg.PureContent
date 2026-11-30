@@ -10,6 +10,14 @@ def esc(s: Any) -> str:
     return _html.escape("" if s is None else str(s))
 
 
+def opt_int(v: str | None) -> int | None:
+    """Parse an optional int query param; '' or garbage -> None."""
+    try:
+        return int(v) if v else None
+    except (TypeError, ValueError):
+        return None
+
+
 def badge(status: str | None) -> str:
     colors = {
         "new": "#888", "extracting": "#b60", "extracted": "#07a",
