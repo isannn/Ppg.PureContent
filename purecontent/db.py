@@ -1088,7 +1088,14 @@ def items_page(
         f"""SELECT i.id, i.kind, i.ext_id, i.title, i.status,
                    i.published_at, s.id AS sid, s.ref
             FROM items i JOIN sources s ON s.id = i.source_id
-            WHERE {where} ORDER BY i.id DESC LIMIT %s OFFSET %s""",
+            WHERE {where}
+            ORDER BY CASE i.status
+                         WHEN 'new' THEN 1 WHEN 'extracting' THEN 2
+                         WHEN 'extracted' THEN 3 WHEN 'summarized' THEN 4
+                         WHEN 'needs_ocr' THEN 5 WHEN 'failed' THEN 6
+                         ELSE 7
+                     END, i.id DESC
+            LIMIT %s OFFSET %s""",
         params + [size, page * size],
     ).fetchall()
     return [
