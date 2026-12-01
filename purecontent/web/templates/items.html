@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+<form method="get" action="/items" class="toolbar"
+      hx-get="/partials/items" hx-target="#items-frag" hx-swap="innerHTML"
+      hx-trigger="change, input delay:350ms" hx-push-url="false">
+  <input name="q" value="{{ q or '' }}" size="30" placeholder="search title / ext_id">
+  <select name="kind">
+    <option value="">kind: any</option>
+    {% for k in kinds %}<option value="{{ k }}" {{ "selected" if k==kind }}>{{ k }}</option>{% endfor %}
+  </select>
+  <select name="status">
+    <option value="">status: any</option>
+    {% for s in all_statuses %}<option value="{{ s }}" {{ "selected" if s==status }}>{{ s }}</option>{% endfor %}
+  </select>
+  <input name="source_id" value="{{ source_id or '' }}" size="7" placeholder="source_id">
+  <button type="submit">filter</button>
+</form>
+<div id="items-frag">
+{% include "partials/items_table.html" %}
+</div>
+</div>
+{% endblock %}

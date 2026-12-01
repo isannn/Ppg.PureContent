@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+<table>
+  <tr><th>id</th><th>kind</th><th>status</th><th>started</th><th>finished</th>
+      <th>stats</th><th>error</th></tr>
+  {% for r in rows %}
+  <tr><td>{{ r.id }}</td><td>{{ r.kind }}</td>
+      <td><span class="badge b-{{ r.status }}">{{ r.status }}</span></td>
+      <td>{{ r.started_at.strftime("%m-%d %H:%M") if r.started_at }}</td>
+      <td>{{ r.finished_at.strftime("%m-%d %H:%M") if r.finished_at }}</td>
+      <td class="muted">{{ r.stats | tojson | truncate(70) }}</td>
+      <td class="muted">{{ r.error }}</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}

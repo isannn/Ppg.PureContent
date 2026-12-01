@@ -1,0 +1,26 @@
+<p class="muted">total: {{ total }}</p>
+<table>
+  <tr><th>id</th><th>kind</th><th>status</th><th>title</th><th>ext_id</th><th>source</th></tr>
+  {% for r in rows %}
+  <tr>
+    <td><a href="/items/{{ r.id }}">{{ r.id }}</a></td>
+    <td>{{ r.kind }}</td>
+    <td><span class="badge b-{{ r.status }}">{{ r.status }}</span></td>
+    <td>{{ (r.title or "")[:80] }}</td>
+    <td class="muted">{{ r.ext_id[:32] }}</td>
+    <td class="muted" title="{{ r.source_ref }}">{{ r.source_ref[:40] }}</td>
+  </tr>
+  {% endfor %}
+</table>
+<p class="pager">
+  {% if page_no > 0 %}
+  <a href="/items?page={{ page_no - 1 }}&{{ qs }}"
+     hx-get="/partials/items?page={{ page_no - 1 }}&{{ qs }}"
+     hx-target="#items-frag" hx-swap="innerHTML">← prev</a>
+  {% endif %}
+  {% if (page_no + 1) * page_size < total %}
+  <a href="/items?page={{ page_no + 1 }}&{{ qs }}"
+     hx-get="/partials/items?page={{ page_no + 1 }}&{{ qs }}"
+     hx-target="#items-frag" hx-swap="innerHTML">next →</a>
+  {% endif %}
+</p>

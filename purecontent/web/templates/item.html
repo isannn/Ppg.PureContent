@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+<table>
+  <tr><td class="muted">id</td><td>{{ it.id }}</td></tr>
+  <tr><td class="muted">kind</td><td>{{ it.kind }}</td></tr>
+  <tr><td class="muted">status</td>
+      <td><span class="badge b-{{ it.status }}">{{ it.status }}</span>
+      {% if it.status in ("failed", "needs_ocr") %}
+      <form class="inline" method="post" action="/items/{{ it.id }}/retry">
+        <button>retry → new</button></form>{% endif %}</td></tr>
+  <tr><td class="muted">title</td><td>{{ it.title }}</td></tr>
+  <tr><td class="muted">author</td><td>{{ it.author }}</td></tr>
+  <tr><td class="muted">lang</td><td>{{ it.lang }}</td></tr>
+  <tr><td class="muted">source</td><td>{{ it.source_ref }}</td></tr>
+  <tr><td class="muted">ext_id</td><td>{{ it.ext_id }}</td></tr>
+  <tr><td class="muted">published</td><td>{{ it.published_at or "" }}</td></tr>
+  <tr><td class="muted">path</td><td>{{ it.path or "" }}</td></tr>
+</table>
+<details><summary>meta</summary>
+<pre>{{ it.meta | tojson(indent=2) }}</pre>
+</details>
+</div>
+
+{% if it.summaries %}
+<h3>summaries</h3>
+{% for s in it.summaries %}
+<div class="card">
+<details {{ "open" if loop.first }}>
+<summary>{{ s.level }} #{{ s.seq }}</summary>
+<pre>{{ s.text }}</pre>
+</details>
+</div>
+{% endfor %}
+{% endif %}
+
+{% if it.media %}
+<h3>media</h3>
+<div class="card">
+{% for m in it.media[:24] %}
+<img class="thumb" src="/media/{{ m.id }}" title="t={{ m.t_ms }}ms {{ m.path }}">
+{% endfor %}
+</div>
+{% endif %}
+
+{% if it.chunks %}
+<h3>chunks ({{ it.chunks | length }})</h3>
+{% for c in chunks %}
+<div class="card">
+<details><summary>#{{ c.seq }} {{ c.kind }} {{ c.heading or '' }}</summary>
+<pre>{{ c.text }}</pre>
+</details>
+</div>
+{% endfor %}
+{% if not show_all and it.chunks | length > preview %}
+<p><a href="/items/{{ it.id }}?full=1">show all {{ it.chunks | length }} chunks</a></p>
+{% endif %}
+{% endif %}
+{% endblock %}

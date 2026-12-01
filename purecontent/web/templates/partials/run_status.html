@@ -1,0 +1,10 @@
+<div class="card">
+  <div class="runstat">
+    <span class="dot {{ 'on' if running else 'off' }}"></span>
+    <b>{{ 'pipeline running' if running else 'idle' }}</b>
+    {% if running and lock_info %}<span class="muted">{{ lock_info }}</span>{% endif %}
+  </div>
+  {% if tail %}
+  <pre>{{ tail }}</pre>
+  {% endif %}
+</div>
