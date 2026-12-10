@@ -69,7 +69,10 @@ def download_audio(url: str, item_id: int, config: Config, media_dir: Path) -> P
             download_url(cdn, headers, out_dir / f"audio.{ext}", config.pc_proxy)
 
         call_with_retry(_fast, config, "audio download")
-        produced = sorted(out_dir.glob("audio.*"))
+        produced = [
+            q for q in sorted(out_dir.glob("audio.*"))
+            if q.suffix not in (".part", ".ytdl")
+        ]
         if produced:
             log.info("audio downloaded: %s", produced[0])
             return produced[0]
@@ -91,7 +94,10 @@ def download_audio(url: str, item_id: int, config: Config, media_dir: Path) -> P
             call_with_retry(lambda: ydl.download([url]), config, "audio download")
     except Exception as exc:
         raise ExtractError(f"audio download failed: {exc}") from exc
-    produced = sorted(out_dir.glob("audio.*"))
+    produced = [
+        q for q in sorted(out_dir.glob("audio.*"))
+        if q.suffix not in (".part", ".ytdl")
+    ]
     if not produced:
         raise ExtractError("audio download produced no file")
     log.info("audio downloaded: %s", produced[0])
