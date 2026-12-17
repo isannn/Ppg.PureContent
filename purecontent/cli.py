@@ -219,6 +219,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--limit", type=int, help="max items per extract/summarize stage")
     p_run.add_argument("--force", action="store_true", help="override the run lock")
     p_run.add_argument("--dry", action="store_true", help="print stages only")
+    p_pr = sub.add_parser(
+        "process", help="item-scoped pipeline for triaged items (FR-035)"
+    )
+    p_pr.add_argument(
+        "--item", type=int, dest="item_ids", action="append", required=True,
+        help="item id; repeat for several",
+    )
     p_web = sub.add_parser("web", help="catalog web UI (FR-012)")
     p_web.add_argument("--host", default="127.0.0.1")
     p_web.add_argument("--port", type=int, default=8765)
@@ -323,6 +330,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_runs(args, config)
         elif args.command == "run":
             return _cmd_run(args, config)
+        elif args.command == "process":
+            return _cmd_process(args, config)
         elif args.command == "web":
             return _cmd_web(args, config)
         elif args.command == "digest":
@@ -604,6 +613,21 @@ def _cmd_summarize(args: argparse.Namespace, config: Config) -> int:
         return 0 if status == "ok" else 1
     finally:
         conn.close()
+
+
+def _cmd_process(args: argparse.Namespace, config: Config) -> int:
+    from . import ops
+
+    conn = db.get_conn(config.pg_conn)
+    try:
+        stats = ops.run_process(conn, config, args.item_ids)
+    finally:
+        conn.close()
+    print(
+        f"process done={stats['items_done']} failed={stats['items_failed']}"
+        f" skipped={stats['items_skipped']}"
+    )
+    return 0 if stats["items_failed"] == 0 else 1
 
 
 # --- digest command (FR-016) ----------------------------------------------------
