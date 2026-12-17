@@ -7,8 +7,8 @@
       auto_process/skipped в выборках extract/frames/summarize
 - [x] task-71: CLI `process` — item-scoped цепочка, queued→done, runs-запись
 - [x] task-72: pipeline — прокидывание auto_process в стадии обработки
-- [ ] task-73: web /inbox — inbox.html + partials, POST process/skip,
+- [x] task-73: web /inbox — inbox.html + partials, POST process/skip,
       навигация, triage-фильтр и бейдж в /items
-- [ ] task-74: tests — test_triage.py, расширение test_web_ui.py, полный pytest
+- [x] task-74: tests — test_triage.py, расширение test_web_ui.py, полный pytest
 - [ ] task-75: live verify — init-db на продовой базе, ingest → inbox,
       process → done (AC-1..AC-5)
