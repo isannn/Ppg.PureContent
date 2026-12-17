@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+<form method="get" action="/search" class="toolbar">
+  <input name="q" value="{{ q }}" size="40" placeholder="search chunks">
+  <input name="kind" value="{{ kind }}" size="12" placeholder="chunk kind">
+  <input name="item_kind" value="{{ item_kind }}" size="10" placeholder="item kind">
+  <button type="submit">search</button>
+</form>
+</div>
+{% if hits is not none %}
+<div class="card">
+<table>
+  <tr><th>item</th><th>kind</th><th>title</th><th>source</th><th>chunk</th>
+      <th>rank</th><th>snippet</th></tr>
+  {% for h in hits %}
+  <tr><td><a href="/items/{{ h.item_id }}">{{ h.item_id }}</a></td>
+      <td>{{ h.item_kind }}</td>
+      <td>{{ (h.title or "")[:50] }}</td>
+      <td class="muted">{{ h.source_ref }}</td>
+      <td>{{ h.chunk_kind }}</td>
+      <td class="muted">{{ h.rank }}</td>
+      <td>{{ h.snippet | safe }}</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h3>coverage</h3>
+<div class="card">
+<table>
+  <tr><th>kind</th><th>total</th><th>chunks</th><th>summary</th><th>media</th><th>%summ</th></tr>
+  {% for r in cov %}
+  <tr><td><b>{{ r.kind }}</b></td><td>{{ r.total }}</td>
+      <td>{{ r.with_chunks }}</td><td>{{ r.with_summary }}</td>
+      <td>{{ r.with_media }}</td>
+      <td>{{ (100 * r.with_summary // r.total) if r.total else 0 }}%</td></tr>
+  {% endfor %}
+</table>
+</div>
+<h3>eta</h3>
+<div class="card">
+<p>{{ eta.items_per_hour }} items/h; pending {{ pending }}
+{% if eta.eta_hours %}→ ~{{ eta.eta_hours['all'] }}h{% endif %}</p>
+</div>
+{% endblock %}

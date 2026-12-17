@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block content %}
+<div id="run-status" hx-get="/partials/run_status" hx-trigger="load, every 4s"
+     hx-swap="innerHTML"></div>
+
+<div class="card">
+  <h3>run pipeline</h3>
+  <form method="post" action="/run" class="toolbar">
+    <input name="stages" size="42" placeholder="stages (empty = all): sync,transcripts,frames,summarize,drain">
+    <input name="limit" size="6" placeholder="limit">
+    <input name="source_id" size="7" placeholder="source_id">
+    <button class="primary" type="submit">run</button>
+    <span class="muted">source_id → transcripts,frames,summarize,drain по этому источнику</span>
+  </form>
+</div>
+
+<h3>items</h3>
+<div class="card">
+<table>
+  <tr><th>kind</th>{% for s in statuses %}<th>{{ s }}</th>{% endfor %}</tr>
+  {% for row in matrix %}
+  <tr><td><b>{{ row.kind }}</b></td>
+    {% for s in statuses %}<td>{{ row.counts.get(s, 0) }}</td>{% endfor %}
+  </tr>
+  {% endfor %}
+</table>
+</div>
+
+<h3>chunks</h3>
+<div class="card">
+<table>
+  <tr><th>kind</th><th>count</th></tr>
+  {% for k, c in chunks %}<tr><td>{{ k }}</td><td>{{ c }}</td></tr>{% endfor %}
+</table>
+</div>
+
+<h3>recent runs</h3>
+<div class="card">
+<table>
+  <tr><th>id</th><th>kind</th><th>status</th><th>started</th><th>stats</th><th>error</th></tr>
+  {% for r in runs %}
+  <tr><td>{{ r.id }}</td><td>{{ r.kind }}</td>
+      <td><span class="badge b-{{ r.status }}">{{ r.status }}</span></td>
+      <td>{{ r.started_at.strftime("%m-%d %H:%M") if r.started_at }}</td>
+      <td class="muted">{{ r.stats | tojson | truncate(60) }}</td>
+      <td class="muted">{{ r.error }}</td></tr>
+  {% endfor %}
+</table>
+</div>
+
+{% if failed %}
+<h3>recent failed items</h3>
+<div class="card">
+<table>
+  <tr><th>id</th><th>kind</th><th>status</th><th>title</th><th></th></tr>
+  {% for i in failed %}
+  <tr><td><a href="/items/{{ i.id }}">{{ i.id }}</a></td>
+      <td>{{ i.kind }}</td>
+      <td><span class="badge b-{{ i.status }}">{{ i.status }}</span></td>
+      <td>{{ (i.title or "")[:60] }}</td>
+      <td><form class="inline" method="post" action="/items/{{ i.id }}/retry">
+          <button>retry</button></form></td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+{% endblock %}

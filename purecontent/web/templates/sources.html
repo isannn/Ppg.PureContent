@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+<form method="post" action="/sources" class="toolbar">
+  <input name="kind" size="12" placeholder="yt_video">
+  <input name="ref" size="36" placeholder="url / path / @chan">
+  <input name="title" size="22" placeholder="title">
+  <button type="submit">+ add</button>
+</form>
+</div>
+<div class="card">
+<table>
+  <tr><th>id</th><th>kind</th><th>ref</th><th>title</th><th>enabled</th>
+      <th>items</th><th>last seen</th><th></th></tr>
+  {% for r in rows %}
+  <tr>
+    <td>{{ r[0] }}</td><td>{{ r[1] }}</td>
+    <td class="muted" title="{{ r[2] }}">{{ r[2][:60] }}</td>
+    <td>{{ r[3] }}</td>
+    <td>{{ "on" if r[4] else "off" }}</td>
+    <td>{{ r[5] }}</td>
+    <td class="muted">{{ r[6].strftime("%m-%d %H:%M") if r[6] }}</td>
+    <td>
+      <form class="inline" method="post" action="/sources/{{ r[0] }}/retry">
+        <button>retry</button></form>
+      <form class="inline" method="post" action="/sources/{{ r[0] }}/toggle">
+        <button>{{ "off" if r[4] else "on" }}</button></form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}

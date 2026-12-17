@@ -1,0 +1,18 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PureContent — {{ title }}</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/htmx.min.js" defer></script>
+</head><body>
+<nav>
+  <a class="brand" href="/">PureContent</a>
+  <a href="/">dashboard</a><a href="/items">items</a>
+  <a href="/sources">sources</a><a href="/runs">runs</a>
+  <a href="/progress">progress</a><a href="/search">search</a>
+</nav>
+<div class="wrap">
+{% block content %}{% endblock %}
+</div>
+</body></html>
