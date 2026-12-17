@@ -617,10 +617,13 @@ def _cmd_summarize(args: argparse.Namespace, config: Config) -> int:
 
 def _cmd_process(args: argparse.Namespace, config: Config) -> int:
     from . import ops
+    from .pipeline import RunLock
 
     conn = db.get_conn(config.pg_conn)
     try:
-        stats = ops.run_process(conn, config, args.item_ids)
+        # same serialization as the pipeline: no overlap with `run` (FR-035 NFT)
+        with RunLock(config.media_dir):
+            stats = ops.run_process(conn, config, args.item_ids)
     finally:
         conn.close()
     print(

@@ -13,6 +13,10 @@
     <option value="">status: any</option>
     {% for s in all_statuses %}<option value="{{ s }}" {{ "selected" if s==status }}>{{ s }}</option>{% endfor %}
   </select>
+  <select name="triage">
+    <option value="">triage: any</option>
+    {% for t in all_triages %}<option value="{{ t }}" {{ "selected" if t==triage }}>{{ t }}</option>{% endfor %}
+  </select>
   <input name="source_id" value="{{ source_id or '' }}" size="7" placeholder="source_id">
   <button type="submit">filter</button>
 </form>

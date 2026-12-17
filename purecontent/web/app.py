@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from fastapi import FastAPI, Form, Query, Request
+from fastapi import FastAPI, Form, Header, Query, Request
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -122,6 +122,7 @@ def create_app(config: Config) -> FastAPI:
             chunks = db.chunk_counts(conn)
             runs = db.recent_runs(conn, 8)
             failed = db.top_failed_items(conn, 5)
+            inbox_n = db.inbox_count(conn)
         kinds = sorted({k for k, _, _ in matrix})
         statuses = sorted({s for _, s, _ in matrix})
         counts = {(k, s): c for k, s, c in matrix}
@@ -133,7 +134,8 @@ def create_app(config: Config) -> FastAPI:
         return tpl.TemplateResponse(
             request, "dashboard.html",
             {"title": "dashboard", "statuses": statuses, "matrix": rows,
-             "chunks": chunks, "runs": runs, "failed": failed},
+             "chunks": chunks, "runs": runs, "failed": failed,
+             "inbox_n": inbox_n},
         )
 
     @app.get("/sources", response_class=HTMLResponse)
@@ -151,22 +153,23 @@ def create_app(config: Config) -> FastAPI:
 
     def _items_ctx(
         kind: str | None, status: str | None, sid: int | None,
-        q: str | None, page_no: int,
+        q: str | None, page_no: int, triage: str | None = None,
     ) -> dict[str, Any]:
         with _conn(config) as conn:
             rows, total = db.items_page(
                 conn, kind=kind, status=status, source_id=sid,
-                q=q, page=page_no, size=PAGE_SIZE,
+                q=q, page=page_no, size=PAGE_SIZE, triage=triage,
             )
         qs = (
             f"kind={kind or ''}&status={status or ''}"
-            f"&source_id={sid or ''}&q={q or ''}"
+            f"&source_id={sid or ''}&q={q or ''}&triage={triage or ''}"
         )
         return {
             "rows": rows, "total": total, "qs": qs, "page_no": page_no,
             "page_size": PAGE_SIZE, "kind": kind, "status": status,
-            "source_id": sid, "q": q,
+            "source_id": sid, "q": q, "triage": triage,
             "kinds": _ALL_KINDS, "all_statuses": _ALL_STATUSES,
+            "all_triages": ["inbox", "queued", "done", "skipped"],
         }
 
     @app.get("/items", response_class=HTMLResponse)
@@ -176,10 +179,11 @@ def create_app(config: Config) -> FastAPI:
         status: str | None = Query(None),
         source_id: str | None = Query(None),
         q: str | None = Query(None),
+        triage: str | None = Query(None),
         page_: str | None = Query(None, alias="page"),
     ):
         ctx = _items_ctx(
-            kind, status, opt_int(source_id), q, opt_int(page_) or 0
+            kind, status, opt_int(source_id), q, opt_int(page_) or 0, triage
         )
         return tpl.TemplateResponse(
             request, "items.html", {"title": f"items — {ctx['total']}", **ctx}
@@ -192,10 +196,11 @@ def create_app(config: Config) -> FastAPI:
         status: str | None = Query(None),
         source_id: str | None = Query(None),
         q: str | None = Query(None),
+        triage: str | None = Query(None),
         page_: str | None = Query(None, alias="page"),
     ):
         ctx = _items_ctx(
-            kind, status, opt_int(source_id), q, opt_int(page_) or 0
+            kind, status, opt_int(source_id), q, opt_int(page_) or 0, triage
         )
         return tpl.TemplateResponse(
             request, "partials/items_table.html", ctx
@@ -249,6 +254,80 @@ def create_app(config: Config) -> FastAPI:
             ops.run_retry(conn, item_id=item_id)
         back = request.headers.get("referer") or f"/items/{item_id}"
         return RedirectResponse(back, status_code=303)
+
+
+    # --- inbox (FR-035) ---------------------------------------------------------
+
+    def _inbox_ctx(
+        kind: str | None, sid: int | None, page_no: int
+    ) -> dict[str, Any]:
+        with _conn(config) as conn:
+            rows, total = db.inbox_page(
+                conn, kind=kind, source_id=sid, page=page_no, size=PAGE_SIZE
+            )
+        qs = f"kind={kind or ''}&source_id={sid or ''}"
+        return {
+            "rows": rows, "total": total, "qs": qs, "page_no": page_no,
+            "page_size": PAGE_SIZE, "kind": kind, "source_id": sid,
+            "kinds": _ALL_KINDS,
+        }
+
+    @app.get("/inbox", response_class=HTMLResponse)
+    def inbox(
+        request: Request,
+        kind: str | None = Query(None),
+        source_id: str | None = Query(None),
+        page_: str | None = Query(None, alias="page"),
+    ):
+        ctx = _inbox_ctx(kind, opt_int(source_id), opt_int(page_) or 0)
+        return tpl.TemplateResponse(
+            request, "inbox.html", {"title": f"inbox — {ctx['total']}", **ctx}
+        )
+
+    @app.get("/partials/inbox", response_class=HTMLResponse)
+    def inbox_partial(
+        request: Request,
+        kind: str | None = Query(None),
+        source_id: str | None = Query(None),
+        page_: str | None = Query(None, alias="page"),
+    ):
+        ctx = _inbox_ctx(kind, opt_int(source_id), opt_int(page_) or 0)
+        return tpl.TemplateResponse(
+            request, "partials/inbox_table.html", ctx
+        )
+
+    def _triage_redirect(hx_request: str | None):
+        if hx_request:
+            return HTMLResponse(
+                "", headers={"HX-Redirect": "/inbox"}, status_code=200
+            )
+        return RedirectResponse("/inbox", status_code=303)
+
+    @app.post("/inbox/process")
+    def inbox_process(
+        ids: list[int] = Form(...),
+        hx_request: str | None = Header(default=None, alias="hx-request"),
+    ):
+        with _conn(config) as conn:
+            moved = db.triage_inbox_transition(conn, ids, "queued")
+        if not moved:
+            return _triage_redirect(hx_request)
+        if _lock_path(config).exists():
+            # pipeline/process busy — items stay queued, a later run picks them
+            log.warning("process spawn deferred: lock held, ids=%s", moved)
+            return _triage_redirect(hx_request)
+        items = " ".join(f"--item {i}" for i in moved)
+        _spawn(f'"{sys.executable}" -m purecontent process {items}')
+        return _triage_redirect(hx_request)
+
+    @app.post("/inbox/skip")
+    def inbox_skip(
+        ids: list[int] = Form(...),
+        hx_request: str | None = Header(default=None, alias="hx-request"),
+    ):
+        with _conn(config) as conn:
+            db.triage_inbox_transition(conn, ids, "skipped")
+        return _triage_redirect(hx_request)
 
     # --- actions (FR-023/034) -------------------------------------------------
 

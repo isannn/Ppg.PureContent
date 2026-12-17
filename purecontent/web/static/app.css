@@ -66,6 +66,8 @@ form.inline { display: inline }
 .b-failed, .b-error { color: var(--bad) }
 .b-needs_ocr { color: #bc8cff } .b-ok { color: var(--ok) }
 .b-running { color: var(--warn) }
+.t-inbox { color: var(--warn) } .t-queued { color: var(--ac) }
+.t-done { color: var(--ok) } .t-skipped { color: var(--mut) }
 .pill { border: 1px solid var(--bd); border-radius: 10px;
         padding: 2px 10px; font-size: 12px; color: var(--mut) }
 .pager { margin: 14px 0 } .pager a { margin-right: 12px }

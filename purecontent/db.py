@@ -1118,6 +1118,28 @@ def items_by_ids(conn: psycopg.Connection, item_ids: list[int]) -> list[dict[str
     ]
 
 
+def triage_inbox_transition(
+    conn: psycopg.Connection, item_ids: list[int], target: str
+) -> list[int]:
+    """Move inbox items to target triage; returns ids actually moved (FR-035).
+
+    The triage='inbox' guard makes bulk Process/Skip idempotent: items
+    already triaged away (by a parallel action or a double-submit) are
+    left untouched.
+    """
+    if target not in ("queued", "skipped"):
+        raise ValueError(f"bad target {target!r}; expected queued|skipped")
+    if not item_ids:
+        return []
+    rows = conn.execute(
+        "UPDATE items SET triage = %s WHERE id = ANY(%s) AND triage = 'inbox' "
+        "RETURNING id",
+        (target, list(item_ids)),
+    ).fetchall()
+    conn.commit()
+    return [r[0] for r in rows]
+
+
 def inbox_page(
     conn: psycopg.Connection,
     kind: str | None = None,
