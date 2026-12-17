@@ -1,0 +1,31 @@
+<p class="muted">inbox: {{ total }}</p>
+<table>
+  <tr><th><input type="checkbox" onclick="document.querySelectorAll('#inbox-frag input[name=ids]').forEach(c=>c.checked=this.checked)"></th>
+      <th>id</th><th>kind</th><th>title</th><th>source</th><th>date</th><th>actions</th></tr>
+  {% for r in rows %}
+  <tr>
+    <td><input type="checkbox" name="ids" value="{{ r.id }}"></td>
+    <td><a href="/items/{{ r.id }}">{{ r.id }}</a></td>
+    <td>{{ r.kind }}</td>
+    <td>{{ (r.title or "")[:80] }}</td>
+    <td class="muted" title="{{ r.source_ref }}">{{ r.source_ref[:40] }}</td>
+    <td class="muted">{{ r.ts.strftime("%m-%d %H:%M") if r.ts else "" }}</td>
+    <td>
+      <button type="button" hx-post="/inbox/process" hx-vals='{"ids": "{{ r.id }}"}'>▶</button>
+      <button type="button" hx-post="/inbox/skip" hx-vals='{"ids": "{{ r.id }}"}'>✕</button>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+<p class="pager">
+  {% if page_no > 0 %}
+  <a href="/inbox?page={{ page_no - 1 }}&{{ qs }}"
+     hx-get="/partials/inbox?page={{ page_no - 1 }}&{{ qs }}"
+     hx-target="#inbox-frag" hx-swap="innerHTML">← prev</a>
+  {% endif %}
+  {% if (page_no + 1) * page_size < total %}
+  <a href="/inbox?page={{ page_no + 1 }}&{{ qs }}"
+     hx-get="/partials/inbox?page={{ page_no + 1 }}&{{ qs }}"
+     hx-target="#inbox-frag" hx-swap="innerHTML">next →</a>
+  {% endif %}
+</p>

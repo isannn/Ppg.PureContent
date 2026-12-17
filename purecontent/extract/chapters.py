@@ -324,7 +324,10 @@ def run_chapters(
     force: bool = False,
 ) -> dict[str, int]:
     """Extract chapters for all eligible book items; returns run stats."""
-    items = db.items_for_chapters(conn, item_id, source_id, limit, force)
+    items = db.items_for_chapters(
+        conn, item_id, source_id, limit, force,
+        auto_process=config.auto_process,
+    )
     stats = {
         "items_done": 0, "items_failed": 0,
         "items_needs_ocr": 0, "items_skipped": 0, "chunks_total": 0,

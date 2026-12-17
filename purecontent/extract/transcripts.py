@@ -357,6 +357,7 @@ def run_extract(
     items = db.items_for_extract(
         conn, item_id, source_id, limit, force,
         retry_after_hours=config.yt_retry_after_hours,
+        auto_process=config.auto_process,
     )
     stats = {"items_done": 0, "items_failed": 0, "items_no_subs": 0, "chunks_total": 0}
     if not items:

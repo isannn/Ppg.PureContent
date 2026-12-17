@@ -163,3 +163,76 @@ def build_progress_report(conn) -> str:
         lines.append(f"pending total {sum(eta['pending'].values())} "
                      f"→ ~{eta['eta_hours']['all']}h")
     return "\n".join(lines)
+
+
+def run_process(conn, config, item_ids: list[int]) -> dict[str, int]:
+    """Item-scoped processing pipeline for triaged items (FR-035 FT-3).
+
+    For every queued item run the extraction/summarization chain matching
+    its kind, then flip triage queued -> done when the final status is a
+    processed one. Non-queued items are skipped (idempotent re-runs);
+    failures keep triage='queued' so the item stays retryable.
+    """
+    import logging
+
+    from .extract import chapters, frames, transcripts
+    from .summarize import summarize as summarize_mod
+
+    log = logging.getLogger(__name__)
+    stats = {"items_done": 0, "items_failed": 0, "items_skipped": 0}
+    rows = db.items_by_ids(conn, item_ids)
+    found = {r["id"] for r in rows}
+    missing = [i for i in item_ids if i not in found]
+    if missing:
+        log.warning("process: unknown item ids %s", missing)
+        stats["items_skipped"] += len(missing)
+    for row in rows:
+        if row["triage"] != "queued":
+            log.info(
+                "process item %s: triage=%s — skipped", row["id"], row["triage"]
+            )
+            stats["items_skipped"] += 1
+            continue
+        run_id = db.run_start(conn, "process", source_id=row["source_id"])
+        try:
+            kind = row["kind"]
+            if kind == "video":
+                transcripts.run_extract(conn, config, item_id=row["id"])
+                if row["src_frames"]:
+                    frames.run_frames(conn, config, item_id=row["id"])
+                summarize_mod.run_summarize(
+                    conn, config, item_id=row["id"], kind="video"
+                )
+            elif kind == "book":
+                chapters.run_chapters(conn, config, item_id=row["id"])
+                summarize_mod.run_summarize(
+                    conn, config, item_id=row["id"], kind="book"
+                )
+            else:
+                # post/digest/album: text chunks arrive with the ingest,
+                # single-item summarize needs force past the status gate.
+                summarize_mod.run_summarize(
+                    conn, config, item_id=row["id"], kind=kind, force=True
+                )
+            status = conn.execute(
+                "SELECT status FROM items WHERE id = %s", (row["id"],)
+            ).fetchone()[0]
+            if status in ("extracted", "summarized"):
+                db.set_triage(conn, [row["id"]], "done")
+                stats["items_done"] += 1
+                db.run_finish(conn, run_id, "ok", {"item_id": row["id"], "final_status": status})
+                log.info("process item %s done (%s)", row["id"], status)
+            else:
+                stats["items_failed"] += 1
+                db.run_finish(
+                    conn, run_id, "error", {"item_id": row["id"]},
+                    error=f"final status {status}",
+                )
+                log.warning("process item %s: final status %s", row["id"], status)
+        except Exception as exc:
+            stats["items_failed"] += 1
+            db.run_finish(
+                conn, run_id, "error", {"item_id": row["id"]}, error=str(exc)[:500]
+            )
+            log.error("process item %s failed: %s", row["id"], exc)
+    return stats

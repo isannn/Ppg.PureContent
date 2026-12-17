@@ -171,7 +171,10 @@ def run_summarize(
     """Summarize all eligible items; returns run stats."""
     if not config.llm_model:
         raise SummarizeError("LLM_MODEL is not set — configure it in .env")
-    items = db.items_for_summarize(conn, item_id, source_id, limit, force, kind=kind)
+    items = db.items_for_summarize(
+        conn, item_id, source_id, limit, force, kind=kind,
+        auto_process=config.auto_process,
+    )
     stats = {"items_done": 0, "items_failed": 0, "sections_total": 0}
     if not items:
         log.info("no items eligible for summarization")

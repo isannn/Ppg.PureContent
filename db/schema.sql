@@ -92,3 +92,11 @@ CREATE INDEX IF NOT EXISTS runs_started_idx ON runs (started_at DESC);
 ALTER TABLE chunks ADD COLUMN IF NOT EXISTS tsv tsvector
   GENERATED ALWAYS AS (to_tsvector('russian', text)) STORED;
 CREATE INDEX IF NOT EXISTS chunks_tsv_idx ON chunks USING GIN (tsv);
+
+-- FR-035: triage state orthogonal to processing status (inbox hub)
+ALTER TABLE items ADD COLUMN IF NOT EXISTS triage TEXT NOT NULL DEFAULT 'inbox';
+CREATE INDEX IF NOT EXISTS items_triage_idx ON items (triage, id DESC);
+-- Backfill: already-processed items are 'done'; raw ones stay 'inbox'.
+-- Idempotent by the triage='inbox' guard.
+UPDATE items SET triage = 'done'
+  WHERE triage = 'inbox' AND status IN ('extracted', 'summarized');

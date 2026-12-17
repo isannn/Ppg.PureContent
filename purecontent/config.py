@@ -38,6 +38,7 @@ class Config:
     supadata_key: str | None = None             # Supadata API key, subtitle fallback (FR-030)
     supadata_url: str = "https://api.supadata.ai/v1/transcript"  # endpoint (FR-030)
     subproxy_url: str | None = None             # CF worker base, subtitle proxy (FR-031)
+    auto_process: bool = False                    # legacy auto extract/summarize (FR-035)
 
 
 def _parse_cmds_json(raw: str | None) -> dict[str, str]:
@@ -98,4 +99,6 @@ def load_config() -> Config:
             "PC_SUPADATA_URL", "https://api.supadata.ai/v1/transcript"
         ),
         subproxy_url=os.environ.get("PC_SUBPROXY_URL") or None,
+        auto_process=os.environ.get("PC_AUTO_PROCESS", "").lower()
+        in ("1", "true", "yes"),
     )

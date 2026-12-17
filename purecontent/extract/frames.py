@@ -270,6 +270,7 @@ def run_frames(
     items = db.items_for_frames(
         conn, item_id, source_id, limit, force,
         retry_after_hours=config.yt_retry_after_hours,
+        auto_process=config.auto_process,
     )
     stats = {"items_done": 0, "items_failed": 0, "frames_total": 0}
     if not items:

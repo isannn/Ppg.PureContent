@@ -24,6 +24,15 @@ def _app(monkeypatch) -> TestClient:
     monkeypatch.setattr(db, "chunk_counts", lambda c: [("transcript", 1)])
     monkeypatch.setattr(db, "recent_runs", lambda c, n: [])
     monkeypatch.setattr(db, "top_failed_items", lambda c, n: [])
+    monkeypatch.setattr(db, "inbox_count", lambda c: 0)
+    monkeypatch.setattr(
+        db, "inbox_page",
+        lambda c, **kw: (
+            [{"id": 11, "kind": "post", "ext_id": "m1", "title": "inbox post",
+              "status": "new", "ts": None, "source_id": 5, "source_ref": "tg"}],
+            1,
+        ),
+    )
     monkeypatch.setattr(db, "list_runs", lambda c, **kw: [])
     monkeypatch.setattr(
         db, "items_page",
@@ -103,3 +112,85 @@ def test_dashboard_layout(monkeypatch) -> None:
     assert r.status_code == 200
     assert "/static/app.css" in r.text and "htmx.min.js" in r.text
     assert "/partials/run_status" in r.text
+
+
+# --- FR-035 inbox -------------------------------------------------------------
+
+
+def test_inbox_page_renders(monkeypatch) -> None:
+    client = _app(monkeypatch)
+    r = client.get("/inbox")
+    assert r.status_code == 200
+    assert "inbox post" in r.text
+    assert 'action="/inbox/process"' in r.text
+    assert 'action="/inbox/skip"' in r.text
+    assert "/inbox" in r.text  # nav link
+
+
+def test_inbox_partial_is_fragment(monkeypatch) -> None:
+    client = _app(monkeypatch)
+    r = client.get("/partials/inbox?kind=&source_id=")
+    assert r.status_code == 200
+    assert 'href="/items/11"' in r.text
+    assert "<html" not in r.text
+
+
+def test_inbox_skip_moves_items(monkeypatch) -> None:
+    moved = []
+    monkeypatch.setattr(
+        db, "triage_inbox_transition",
+        lambda c, ids, target: moved.append((list(ids), target)) or list(ids),
+    )
+    client = _app(monkeypatch)
+    r = client.post("/inbox/skip", data={"ids": ["11", "12"]},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    assert moved == [([11, 12], "skipped")]
+
+
+def test_inbox_process_spawns(monkeypatch, tmp_path) -> None:
+    spawned = []
+    monkeypatch.setattr(
+        db, "triage_inbox_transition", lambda c, ids, target: list(ids)
+    )
+    monkeypatch.setattr(db, "inbox_count", lambda c: 0)
+    monkeypatch.setattr(db, "get_conn", lambda dsn: MagicMock())
+    import purecontent.web.app as webapp
+
+    monkeypatch.setattr(webapp, "_spawn", lambda cmd: spawned.append(cmd))
+    cfg = _Cfg()
+    cfg.media_dir = tmp_path
+    client = TestClient(create_app(cfg))
+    r = client.post("/inbox/process", data={"ids": ["11"]},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    assert len(spawned) == 1
+    assert "process --item 11" in spawned[0]
+
+
+def test_inbox_process_nothing_moved_no_spawn(monkeypatch, tmp_path) -> None:
+    spawned = []
+    monkeypatch.setattr(db, "triage_inbox_transition", lambda c, ids, target: [])
+    monkeypatch.setattr(db, "get_conn", lambda dsn: MagicMock())
+    import purecontent.web.app as webapp
+
+    monkeypatch.setattr(webapp, "_spawn", lambda cmd: spawned.append(cmd))
+    cfg = _Cfg()
+    cfg.media_dir = tmp_path
+    client = TestClient(create_app(cfg))
+    r = client.post("/inbox/process", data={"ids": ["11"]},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    assert spawned == []  # double-submit is a no-op
+
+
+def test_inbox_process_htmx_redirect_header(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(db, "triage_inbox_transition", lambda c, ids, target: [])
+    monkeypatch.setattr(db, "get_conn", lambda dsn: MagicMock())
+    cfg = _Cfg()
+    cfg.media_dir = tmp_path
+    client = TestClient(create_app(cfg))
+    r = client.post("/inbox/skip", data={"ids": ["11"]},
+                    headers={"hx-request": "true"})
+    assert r.status_code == 200
+    assert r.headers.get("hx-redirect") == "/inbox"
