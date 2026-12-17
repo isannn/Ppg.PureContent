@@ -10,5 +10,5 @@
 - [x] task-73: web /inbox — inbox.html + partials, POST process/skip,
       навигация, triage-фильтр и бейдж в /items
 - [x] task-74: tests — test_triage.py, расширение test_web_ui.py, полный pytest
-- [ ] task-75: live verify — init-db на продовой базе, ingest → inbox,
+- [x] task-75: live verify — init-db на продовой базе, ingest → inbox,
       process → done (AC-1..AC-5)
