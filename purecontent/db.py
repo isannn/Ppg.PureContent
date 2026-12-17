@@ -207,6 +207,16 @@ def list_sources(conn: psycopg.Connection) -> list[dict[str, Any]]:
 # --- extract repository (FR-003) ----------------------------------------------
 
 
+def _triage_clause(auto_process: bool) -> str:
+    """Triage filter for batch selections (FR-035).
+
+    Inbox-first (auto_process=False): only user-queued items are picked up.
+    Legacy (True): everything except skipped (FR-035 FT-2/FT-3).
+    Explicit --item selections bypass this filter entirely.
+    """
+    return " AND i.triage != 'skipped'" if auto_process else " AND i.triage = 'queued'"
+
+
 def items_for_extract(
     conn: psycopg.Connection,
     item_id: int | None = None,
@@ -214,6 +224,7 @@ def items_for_extract(
     limit: int | None = None,
     force: bool = False,
     retry_after_hours: float | None = None,
+    auto_process: bool = False,
 ) -> list[dict[str, Any]]:
     """Video items of yt_* sources eligible for transcript extraction.
 
@@ -241,6 +252,8 @@ def items_for_extract(
     if item_id is not None:
         sql += " AND i.id = %s"
         params.append(item_id)
+    else:
+        sql += _triage_clause(auto_process)
     if source_id is not None:
         sql += " AND i.source_id = %s"
         params.append(source_id)
@@ -340,6 +353,7 @@ def items_for_frames(
     limit: int | None = None,
     force: bool = False,
     retry_after_hours: float | None = None,
+    auto_process: bool = False,
 ) -> list[dict[str, Any]]:
     """Video items eligible for keyframe extraction (FT-2).
 
@@ -359,6 +373,7 @@ def items_for_frames(
         sql += " AND i.id = %s"
         params.append(item_id)
     else:
+        sql += _triage_clause(auto_process)
         sql += " AND (i.status = 'extracted'"
         if retry_after_hours is not None and not force:
             sql += """ OR (i.status = 'failed'
@@ -536,6 +551,7 @@ def items_for_summarize(
     limit: int | None = None,
     force: bool = False,
     kind: str = "video",
+    auto_process: bool = False,
 ) -> list[dict[str, Any]]:
     """Items eligible for LLM summarization (FT-2).
 
@@ -567,6 +583,7 @@ def items_for_summarize(
         )
         sql += " AND i.status = ANY(%s)"
         params.append(statuses)
+        sql += _triage_clause(auto_process)
         if source_id is not None:
             sql += " AND i.source_id = %s"
             params.append(source_id)
@@ -755,6 +772,7 @@ def items_for_chapters(
     source_id: int | None = None,
     limit: int | None = None,
     force: bool = False,
+    auto_process: bool = False,
 ) -> list[dict[str, Any]]:
     """Book items eligible for chapter extraction (FT-2)."""
     statuses = ["new"] if not force else ["new", "failed", "needs_ocr"]
@@ -767,9 +785,11 @@ def items_for_chapters(
     if item_id is not None:
         sql += " AND i.id = %s"
         params.append(item_id)
-    elif source_id is not None:
-        sql += " AND i.source_id = %s"
-        params.append(source_id)
+    else:
+        sql += _triage_clause(auto_process)
+        if source_id is not None:
+            sql += " AND i.source_id = %s"
+            params.append(source_id)
     sql += " ORDER BY i.id"
     if limit is not None:
         sql += " LIMIT %s"
@@ -1057,6 +1077,92 @@ def retry_items(
 # --- web UI helpers (FR-012) --------------------------------------------------
 
 
+TRIAGE_VALUES = ("inbox", "queued", "done", "skipped")
+
+
+def set_triage(
+    conn: psycopg.Connection, item_ids: list[int], triage: str
+) -> int:
+    """Bulk-set the triage state; returns rows updated (FR-035 FT-1)."""
+    if triage not in TRIAGE_VALUES:
+        raise ValueError(f"bad triage {triage!r}; expected one of {TRIAGE_VALUES}")
+    if not item_ids:
+        return 0
+    cur = conn.execute(
+        "UPDATE items SET triage = %s WHERE id = ANY(%s)",
+        (triage, list(item_ids)),
+    )
+    conn.commit()
+    return cur.rowcount
+
+
+def items_by_ids(conn: psycopg.Connection, item_ids: list[int]) -> list[dict[str, Any]]:
+    """Lightweight item rows (+source frames flag) for the process command."""
+    if not item_ids:
+        return []
+    rows = conn.execute(
+        """SELECT i.id, i.kind, i.ext_id, i.title, i.status, i.triage,
+                  i.source_id, s.kind AS source_kind,
+                  COALESCE(s.meta->>'frames', 'false') AS src_frames
+           FROM items i JOIN sources s ON s.id = i.source_id
+           WHERE i.id = ANY(%s) ORDER BY i.id""",
+        (list(item_ids),),
+    ).fetchall()
+    return [
+        {
+            "id": r[0], "kind": r[1], "ext_id": r[2], "title": r[3],
+            "status": r[4], "triage": r[5], "source_id": r[6],
+            "source_kind": r[7], "src_frames": r[8] == "true",
+        }
+        for r in rows
+    ]
+
+
+def inbox_page(
+    conn: psycopg.Connection,
+    kind: str | None = None,
+    source_id: int | None = None,
+    page: int = 0,
+    size: int = 50,
+) -> tuple[list[dict[str, Any]], int]:
+    """Paginated triage='inbox' items, newest first (FR-035 FT-3)."""
+    where = "i.triage = 'inbox'"
+    params: list[Any] = []
+    if kind:
+        where += " AND i.kind = %s"
+        params.append(kind)
+    if source_id is not None:
+        where += " AND i.source_id = %s"
+        params.append(source_id)
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM items i WHERE {where}", params
+    ).fetchone()[0]
+    rows = conn.execute(
+        f"""SELECT i.id, i.kind, i.ext_id, i.title, i.status,
+                   COALESCE(i.published_at, i.fetched_at) AS ts,
+                   s.id AS sid, s.ref
+            FROM items i JOIN sources s ON s.id = i.source_id
+            WHERE {where}
+            ORDER BY i.id DESC
+            LIMIT %s OFFSET %s""",
+        params + [size, page * size],
+    ).fetchall()
+    return [
+        {
+            "id": r[0], "kind": r[1], "ext_id": r[2], "title": r[3],
+            "status": r[4], "ts": r[5], "source_id": r[6], "source_ref": r[7],
+        }
+        for r in rows
+    ], total
+
+
+def inbox_count(conn: psycopg.Connection) -> int:
+    """Number of items waiting in the inbox (nav badge)."""
+    return conn.execute(
+        "SELECT COUNT(*) FROM items WHERE triage = 'inbox'"
+    ).fetchone()[0]
+
+
 def items_page(
     conn: psycopg.Connection,
     kind: str | None = None,
@@ -1065,10 +1171,14 @@ def items_page(
     q: str | None = None,
     page: int = 0,
     size: int = 50,
+    triage: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Paginated items for the web browser; returns (rows, total)."""
     where = "TRUE"
     params: list[Any] = []
+    if triage:
+        where += " AND i.triage = %s"
+        params.append(triage)
     if kind:
         where += " AND i.kind = %s"
         params.append(kind)
@@ -1086,7 +1196,7 @@ def items_page(
     ).fetchone()[0]
     rows = conn.execute(
         f"""SELECT i.id, i.kind, i.ext_id, i.title, i.status,
-                   i.published_at, s.id AS sid, s.ref
+                   i.published_at, s.id AS sid, s.ref, i.triage
             FROM items i JOIN sources s ON s.id = i.source_id
             WHERE {where}
             ORDER BY CASE i.status
@@ -1102,7 +1212,7 @@ def items_page(
         {
             "id": r[0], "kind": r[1], "ext_id": r[2], "title": r[3],
             "status": r[4], "published_at": r[5], "source_id": r[6],
-            "source_ref": r[7],
+            "source_ref": r[7], "triage": r[8],
         }
         for r in rows
     ], total
